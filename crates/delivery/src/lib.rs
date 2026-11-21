@@ -17,7 +17,7 @@
 //! the Anthropic or OpenAI API, or a local Ollama server.
 //!
 //! The `ripple` command calls `register` at startup (crates/cli/src/main.rs).
-//! The study's claim and results are in docs/TODO.md.
+//! The study's claim and results are in paper/manuscript/main.tex.
 use anyhow::Result;
 use ripple_core::plugin::PluginRegistry;
 

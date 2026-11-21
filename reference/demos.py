@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the book's demo gallery (docs/demos-plan.md).
+"""Build the book's demo gallery.
 
 Each demo file in book/demos/ names a mission to run or a saved run to
 replay and how to present it. For each, this writes under

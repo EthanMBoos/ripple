@@ -2,7 +2,7 @@
 //! `ripple run --demo` and `ripple replay --demo`, which write a Rerun
 //! recording with the demo's preset layout, camera, captions, interval, and
 //! frame stride; `reference/demos.py` turns that into the gallery's files.
-//! See docs/demos-plan.md.
+//! The fields are described in book/src/development/documentation.md.
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fs, path::PathBuf};

@@ -40,8 +40,7 @@ and, where the scene needs them, a window of the terrain to draw at full
 resolution, a runway to draw on the ground, and highlights that ring a
 drawn mark for a while. The runway demos start a SITL container, so
 they need Docker and the images the [ArduPilot](../guides/ardupilot.md) and
-[PX4](../guides/px4.md) chapters build. The plan behind it is
-[docs/demos-plan.md](../../../docs/demos-plan.md).
+[PX4](../guides/px4.md) chapters build.
 
 ```sh
 python3 reference/demos.py                  # every demo

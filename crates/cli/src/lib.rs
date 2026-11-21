@@ -55,8 +55,9 @@ enum Command {
         /// `--trace`.
         #[arg(long)]
         draw_covariance: bool,
-        /// Present the record as this demo file describes (docs/demos-plan.md)
-        /// and write the recording to --output instead of opening a viewer.
+        /// Present the record as this demo file describes (the file's fields
+        /// are in book/src/development/documentation.md) and write the
+        /// recording to --output instead of opening a viewer.
         #[arg(long, requires = "output")]
         demo: Option<PathBuf>,
         /// Where `--demo` writes its recording; must not exist.

@@ -1,8 +1,8 @@
 # Six aircraft on waypoint routes through the hills south-west of McMillan
 # Airfield; two are routed into the ridge. The mission steps at 0.02 s here
-# so the recording shows 50 poses a second (docs/demos-plan.md). The
-# terrain keeps 512 samples a side, every second one, so the ground under
-# the camera is a 20 m mesh with a 10 m texel: 256 was a blur.
+# so the recording shows 50 poses a second. The terrain keeps 512 samples a
+# side, every second one, so the ground under the camera is a 20 m mesh
+# with a 10 m texel: 256 was a blur.
 name: terrain-flight
 source: missions/terrain-mcmillan.yaml
 overrides: {run.dt_s: "0.02", run.motion_multiplier: "1"}

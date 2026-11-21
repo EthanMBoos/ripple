@@ -17,9 +17,10 @@ pub(crate) struct RunOptions {
     /// The mission file; a demo file's `source` when `--demo` is given.
     #[arg(required_unless_present = "demo")]
     mission: Option<PathBuf>,
-    /// Present the run as this demo file describes (docs/demos-plan.md):
-    /// its preset layout, camera, captions, interval, and frame stride go
-    /// into the Rerun export, which this turns on.
+    /// Present the run as this demo file describes (the file's fields are in
+    /// book/src/development/documentation.md): its preset layout, camera,
+    /// captions, interval, and frame stride go into the Rerun export, which
+    /// this turns on.
     #[arg(long)]
     demo: Option<PathBuf>,
     /// Output directory; defaults to the next <root>/runs/<mission file name>/run000, run001, ...

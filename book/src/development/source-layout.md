@@ -10,8 +10,9 @@ experiment; the engine owns its running state.
 
 ```text
 crates/core      ripple-core: the simulator and its stock plugins
-crates/cli       ripple: the command line as a library (ripple_cli),
-                 plus the stock `ripple` binary (src/main.rs)
+crates/cli       ripple-cli: the command line as a library (ripple_cli)
+crates/ripple    ripple: the stock `ripple` command, one main.rs that
+                 registers the user crates below and calls ripple_cli
 crates/starter   user plugins, missions, and tests; compiled into `ripple`
 crates/sitl      shared by the SITL bridges: the SitlState sensor and the
                  Docker containers

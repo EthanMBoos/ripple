@@ -1,9 +1,9 @@
 //! The `ripple` command line as a library.
 //!
-//! `src/main.rs` builds the plugin registry (the stock plugins plus the user
-//! plugin crates in this workspace, such as crates/starter) and hands it to
-//! [`main`]. Every command that simulates (`run`, `sweep`) uses that registry, so
-//! user plugins work everywhere stock plugins do. See book/src/guides/writing-plugins.md.
+//! `crates/ripple/src/main.rs` builds the plugin registry and hands it to
+//! [`main`]. Every command that simulates (`run`, `sweep`) uses that registry,
+//! so user plugins work everywhere stock plugins do. See
+//! book/src/guides/writing-plugins.md and book/src/guides/own-repository.md.
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use ripple_core::plugin::PluginRegistry;
@@ -72,7 +72,7 @@ enum Command {
 /// `missions/`, and runs and sweeps are written to its `runs/` and `sweeps/`.
 /// `--root` overrides it.
 pub fn main(registry: PluginRegistry, project_root: impl AsRef<Path>) -> Result<()> {
-    // Resolve `crates/cli/../..` to a plain path so printed output paths are readable.
+    // Resolve `crates/ripple/../..` to a plain path so printed output paths are readable.
     let project_root = project_root
         .as_ref()
         .canonicalize()

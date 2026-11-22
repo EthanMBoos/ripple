@@ -1,7 +1,7 @@
 # Reinforcement-learning demos: autonomies whose actions come from a trained
 # network (an ONNX file) or, while training, from Python (python/). Outside
 # the default build: `ripple` includes it with `--features learning`
-# (crates/cli). Book chapters: "Training a single agent", "Training a team".
+# (crates/ripple). Book chapters: "Training a single agent", "Training a team".
 [package]
 name = "learning"
 version.workspace = true

@@ -5,7 +5,7 @@
 //! when the run ends.
 //!
 //! The `ripple` command registers `SitlState` once when either adapter
-//! feature is on (crates/cli/src/main.rs); a program that registers an
+//! feature is on (crates/ripple/src/main.rs); a program that registers an
 //! adapter itself calls [`register`] as well.
 use anyhow::Result;
 use ripple_core::plugin::PluginRegistry;

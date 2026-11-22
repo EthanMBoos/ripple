@@ -4626,11 +4626,26 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ardupilot",
- "clap",
- "ctrlc",
  "delivery",
  "gtsam",
  "learning",
+ "px4",
+ "ripple-cli",
+ "ripple-core",
+ "serde_json",
+ "sitl",
+ "starter",
+ "tempfile",
+]
+
+[[package]]
+name = "ripple-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ardupilot",
+ "clap",
+ "ctrlc",
  "libc",
  "nalgebra",
  "png",
@@ -4641,8 +4656,6 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sha2",
- "sitl",
- "starter",
  "tempfile",
  "uuid",
 ]

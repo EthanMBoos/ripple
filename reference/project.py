@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = "ripple"            # the command-line package (crates/cli)
+PACKAGE = "ripple"            # the command package (crates/ripple)
 BINARY = "ripple"             # its executable
 CORE_PACKAGE = "ripple-core"  # the simulator (crates/core)
 DELIVERY_PACKAGE = "delivery"  # the fleet-manager study's plugins (crates/delivery)

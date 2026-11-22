@@ -16,7 +16,8 @@ Burn optional.
   instrumentation and documented defect fixes are allowed; see [Comparing
   with SCRIMMAGE](book/src/development/scrimmage-differences.md).
 - User research plugins live in workspace user crates such as `crates/starter`,
-  registered in `crates/cli/src/main.rs`; keep the starter building and tested.
+  registered in `crates/ripple/src/main.rs`; keep the starter building and
+  tested.
 - Missions are YAML, read into `ScenarioConfig`. Ripple reads no XML;
   `reference/scrimmage_xml.py` writes it for the optional C++ checks.
 

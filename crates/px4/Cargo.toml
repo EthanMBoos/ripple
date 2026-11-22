@@ -1,5 +1,5 @@
 # PX4 SITL adapter: an optional user crate, outside the default build. The
-# `ripple` command includes it only with `--features px4` (crates/cli).
+# `ripple` command includes it only with `--features px4` (crates/ripple).
 # User guide: book/src/guides/px4.md.
 [package]
 name = "px4"

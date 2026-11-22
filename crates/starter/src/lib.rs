@@ -3,7 +3,7 @@
 //! To add a plugin: write it in its own file (see `follow_nearest.rs` or
 //! `position_kalman.rs`), add a `mod` line below, and register it in `register`
 //! under the name missions use.
-//! The `ripple` command calls `register` at startup (crates/cli/src/main.rs).
+//! The `ripple` command calls `register` at startup (crates/ripple/src/main.rs).
 use anyhow::Result;
 use ripple_core::plugin::PluginRegistry;
 

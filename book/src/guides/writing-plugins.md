@@ -7,12 +7,13 @@ API reference](../reference/plugin-api.md) lists each trait and context.
 ## Where your plugins live
 
 Write plugins in a user crate in this repository, such as
-[crates/starter](../../../crates/starter).
+[crates/starter](../../../crates/starter), or in [a repository of your
+own](own-repository.md) that depends on Ripple.
 Plugins are compiled into the one `ripple` command rather than loaded at run
 time, so your missions use `ripple run`, `sweep`, and `replay` exactly as the
 stock missions do. The command builds a *registry*, the table from the names
 missions use to Rust types, in
-[crates/cli/src/main.rs](../../../crates/cli/src/main.rs):
+[crates/ripple/src/main.rs](../../../crates/ripple/src/main.rs):
 
 ```rust,ignore
 let mut registry = PluginRegistry::with_builtins();   // stock plugins
@@ -273,8 +274,11 @@ Copy `crates/starter` to `crates/my-lab` and rename the package in its
 registers those names. Then:
 
 1. add it to the workspace `members` in the root `Cargo.toml`;
-2. add `my-lab = { path = "../my-lab" }` to `crates/cli/Cargo.toml`, and call
-   `my_lab::register(&mut registry)?;` in `crates/cli/src/main.rs`.
+2. add `my-lab = { path = "../my-lab" }` to `crates/ripple/Cargo.toml`, and
+   call `my_lab::register(&mut registry)?;` in `crates/ripple/src/main.rs`.
+
+To keep the crate outside this repository instead, see [Your own
+repository](own-repository.md).
 
 ## A plugin that ships with Ripple
 

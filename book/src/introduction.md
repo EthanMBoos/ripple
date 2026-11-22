@@ -23,7 +23,7 @@ You need [Rust](https://www.rust-lang.org/tools/install). From the repository
 root, install the `ripple` command:
 
 ```sh
-cargo install --path crates/cli --locked
+cargo install --path crates/ripple --locked
 ```
 
 Run a sweep: point agents following waypoints, at two speeds, two route

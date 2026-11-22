@@ -1,0 +1,45 @@
+# The stock `ripple` command: the command line (crates/cli) with this
+# workspace's user plugin crates compiled in.
+[package]
+name = "ripple"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "ripple"
+path = "src/main.rs"
+
+[dependencies]
+ripple-core = { path = "../core" }
+ripple-cli = { path = "../cli" }
+# User plugin crates compiled into `ripple`; each is registered in src/main.rs.
+starter = { path = "../starter" }
+delivery = { path = "../delivery" }
+# Optional ArduPilot SITL adapter, outside the default build: `--features ardupilot`.
+ardupilot = { path = "../ardupilot", optional = true }
+# Optional PX4 SITL adapter, outside the default build: `--features px4`.
+px4 = { path = "../px4", optional = true }
+# What the SITL adapters share (the SitlState sensor); comes with either.
+sitl = { path = "../sitl", optional = true }
+# Optional reinforcement-learning demos, outside the default build: `--features learning`.
+learning = { path = "../learning", optional = true }
+# Optional GTSAM smoother, outside the default build because it links the GTSAM
+# C++ library: `--features gtsam`, with GTSAM_PREFIX set (book/src/guides/gtsam.md).
+gtsam = { path = "../gtsam", optional = true }
+anyhow.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile = "3"
+
+[features]
+ardupilot = ["dep:ardupilot", "dep:sitl", "ripple-cli/ardupilot"]
+px4 = ["dep:px4", "dep:sitl", "ripple-cli/px4"]
+learning = ["dep:learning"]
+gtsam = ["dep:gtsam"]
+
+[lints]
+workspace = true

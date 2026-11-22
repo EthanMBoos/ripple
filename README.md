@@ -31,7 +31,7 @@ mission runs from 4 hubs to 1,024. The code is in
 With Rust installed, from the repository root:
 
 ```sh
-cargo install --path crates/cli --locked
+cargo install --path crates/ripple --locked
 ripple run missions/waypoints-point-agents.yaml --headless
 ```
 
@@ -47,7 +47,9 @@ Plugins are ordinary Rust structs compiled into the `ripple` command.
 Start with [your first autonomy plugin](book/src/tutorial/first-autonomy.md)
 in `crates/starter`, then use the
 [plugin guide](book/src/guides/writing-plugins.md) and
-[YAML mission guide](book/src/guides/yaml-missions.md). The
+[YAML mission guide](book/src/guides/yaml-missions.md). A project can also
+live in [a repository of its own](book/src/guides/own-repository.md) that
+depends on Ripple and builds its own command. The
 [book](book/src/SUMMARY.md) covers the simulation loop, models, sweeps,
 and records. The [mission index](missions/README.md) lists the examples.
 

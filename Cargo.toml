@@ -1,15 +1,16 @@
 [workspace]
-members = ["crates/core", "crates/cli", "crates/starter", "crates/delivery", "crates/sitl", "crates/ardupilot", "crates/px4", "crates/learning", "crates/learning/python"]
-default-members = ["crates/core", "crates/cli"]
+members = ["crates/core", "crates/cli", "crates/ripple", "crates/starter", "crates/delivery", "crates/sitl", "crates/ardupilot", "crates/px4", "crates/learning", "crates/learning/python"]
+default-members = ["crates/core", "crates/cli", "crates/ripple"]
 # The GTSAM smoother links the GTSAM C++ library, so it is not a member:
 # `cargo build --workspace` passes without GTSAM, and `ripple` takes the crate
-# in only with `--features gtsam` (crates/cli). See book/src/guides/gtsam.md.
+# in only with `--features gtsam` (crates/ripple). See book/src/guides/gtsam.md.
 exclude = ["crates/gtsam"]
 resolver = "2"
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 license = "LGPL-3.0-or-later"
 
 # Physics loops are written indexed, as the equations are (the book's

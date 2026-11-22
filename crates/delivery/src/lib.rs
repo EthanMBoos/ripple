@@ -16,7 +16,7 @@
 //! The model is asked through `client.rs`: the `claude` or `codex` command,
 //! the Anthropic or OpenAI API, or a local Ollama server.
 //!
-//! The `ripple` command calls `register` at startup (crates/cli/src/main.rs).
+//! The `ripple` command calls `register` at startup (crates/ripple/src/main.rs).
 //! The study's claim and results are in paper/manuscript/main.tex.
 use anyhow::Result;
 use ripple_core::plugin::PluginRegistry;

@@ -19,6 +19,7 @@
 # Guides
 
 - [Writing plugins](guides/writing-plugins.md)
+- [Your own repository](guides/own-repository.md)
 - [YAML missions and templates](guides/yaml-missions.md)
 - [Sweeps and results](guides/sweeps.md)
 - [Run records](guides/run-records.md)

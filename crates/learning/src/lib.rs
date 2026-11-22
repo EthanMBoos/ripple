@@ -4,7 +4,7 @@
 //! a policy on that function (`python/`, Gymnasium and PettingZoo), saves the
 //! network as ONNX, and the same plugin runs it in a mission. The `ripple`
 //! command includes this crate with `--features learning`
-//! (crates/cli/src/main.rs).
+//! (crates/ripple/src/main.rs).
 use anyhow::Result;
 use ripple_core::plugin::PluginRegistry;
 

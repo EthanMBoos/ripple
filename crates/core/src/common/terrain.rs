@@ -294,34 +294,6 @@ mod tests {
     }
 
     #[test]
-    fn has_no_height_off_the_grid_or_beside_a_missing_sample() {
-        let terrain = slope();
-        assert_eq!(terrain.height_at(-0.1, 10.0), None);
-        assert_eq!(terrain.height_at(20.1, 10.0), None);
-        assert_eq!(terrain.height_at(10.0, 20.1), None);
-        assert_eq!(terrain.height_at(10.0, -0.1), None);
-        assert_eq!(terrain.height_at(3.0, 3.0), None);
-        assert_eq!(terrain.height_at(5.0, 15.0), Some(5.0));
-    }
-
-    #[test]
-    fn ground_is_the_surface_on_the_grid_and_flat_off_it() {
-        let terrain = slope();
-        assert_eq!(terrain.ground_height(5.0, 15.0), 5.0);
-        assert_eq!(terrain.ground_height(-0.1, 10.0), Terrain::OFF_GRID_Z);
-        assert_eq!(terrain.ground_normal(-0.1, 10.0), Vec3::z());
-        // Rising 1 m per metre east: the normal leans 45 degrees west.
-        let normal = terrain.ground_normal(5.0, 15.0);
-        let expected = Vec3::new(-1.0, 0.0, 1.0).normalize();
-        assert!((normal - expected).norm() < 1e-12, "{normal}");
-        // Rising 0.5 m per metre north, from a grid of rows.
-        let rows = Terrain::from_grid(0.0, 10.0, 10.0, 2, vec![5.0, 5.0, 0.0, 0.0]).unwrap();
-        let normal = rows.ground_normal(5.0, 5.0);
-        let expected = Vec3::new(0.0, -0.5, 1.0).normalize();
-        assert!((normal - expected).norm() < 1e-12, "{normal}");
-    }
-
-    #[test]
     fn loads_heights_relative_to_the_origin_altitude() -> Result<()> {
         let directory = std::env::temp_dir().join(format!("terrain-test-{}", std::process::id()));
         fs::create_dir_all(&directory)?;

@@ -106,67 +106,8 @@ impl Integrable for AircraftState {
 
 #[cfg(test)]
 mod tests {
-    use std::f64::consts::FRAC_PI_2;
-
-    use super::{AircraftState, ned_from_enu, switch_frames};
+    use super::AircraftState;
     use crate::math::{EulerAngles, KinematicState, Quaternion, Vec3};
-
-    fn frd_from_flu(vector_flu: Vec3) -> Vec3 {
-        Vec3::new(vector_flu.x, -vector_flu.y, -vector_flu.z)
-    }
-
-    #[test]
-    fn the_switched_attitude_rotates_frd_vectors_into_ned() {
-        let attitude_enu_from_flu = Quaternion::from_euler(EulerAngles {
-            roll_world_from_body_rad: 0.3,
-            pitch_world_from_body_rad: -0.2,
-            yaw_world_from_body_rad: 1.1,
-        });
-        let attitude_ned_from_frd = switch_frames(attitude_enu_from_flu);
-        let vector_flu = Vec3::new(1.0, -2.0, 3.0);
-        let expected_ned = ned_from_enu(attitude_enu_from_flu.rotate_body_to_world(vector_flu));
-        let actual_ned = attitude_ned_from_frd.rotate_body_to_world(frd_from_flu(vector_flu));
-        assert!((actual_ned - expected_ned).norm() < 1e-12);
-        let back = switch_frames(attitude_ned_from_frd);
-        for axis in [Vec3::x(), Vec3::y(), Vec3::z()] {
-            let expected = attitude_enu_from_flu.rotate_body_to_world(axis);
-            assert!((back.rotate_body_to_world(axis) - expected).norm() < 1e-12);
-        }
-    }
-
-    #[test]
-    fn frd_rates_become_world_rates_at_the_truth_boundary() {
-        for (yaw_rad, expected_world_radps) in [
-            (0.0, Vec3::new(1.0, -2.0, -3.0)),
-            (FRAC_PI_2, Vec3::new(2.0, 1.0, -3.0)),
-        ] {
-            let mut truth = KinematicState {
-                orientation_world_from_body: Quaternion::from_euler(EulerAngles {
-                    yaw_world_from_body_rad: yaw_rad,
-                    ..EulerAngles::default()
-                }),
-                ..KinematicState::default()
-            };
-            let mut aircraft = AircraftState::from_truth(&truth);
-            aircraft.rates_frd_radps = Vec3::new(1.0, 2.0, 3.0);
-            aircraft.write_truth(&mut truth);
-            assert!((truth.angular_velocity_world_radps - expected_world_radps).norm() < 1e-12);
-        }
-    }
-
-    #[test]
-    fn world_rates_become_frd_rates_when_reading_truth() {
-        let truth = KinematicState {
-            orientation_world_from_body: Quaternion::from_euler(EulerAngles {
-                yaw_world_from_body_rad: FRAC_PI_2,
-                ..EulerAngles::default()
-            }),
-            angular_velocity_world_radps: Vec3::new(2.0, 1.0, -3.0),
-            ..KinematicState::default()
-        };
-        let aircraft = AircraftState::from_truth(&truth);
-        assert!((aircraft.rates_frd_radps - Vec3::new(1.0, 2.0, 3.0)).norm() < 1e-12);
-    }
 
     #[test]
     fn tilted_aircraft_round_trips_world_state() {

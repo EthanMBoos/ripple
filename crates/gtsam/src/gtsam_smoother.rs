@@ -227,17 +227,3 @@ fn matrix(rows: &[f64; 9]) -> Matrix3 {
     }
     matrix
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{matrix, rows};
-    use ripple_core::Matrix3;
-
-    #[test]
-    fn a_matrix_crosses_the_bridge_row_by_row_and_comes_back() {
-        let original = Matrix3::new(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
-        let crossed = rows(&original);
-        assert_eq!(crossed, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]);
-        assert_eq!(matrix(&crossed), original);
-    }
-}

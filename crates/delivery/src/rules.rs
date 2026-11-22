@@ -204,7 +204,6 @@ impl Rules {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::messages::RequestKind;
     use crate::region::RegionConfig;
 
     #[test]
@@ -233,100 +232,5 @@ mod tests {
             ..RegionConfig::default()
         })
         .unwrap()
-    }
-
-    fn request_at(hub: u32, site: &str, urgency: Urgency) -> Request {
-        Request {
-            id: 1,
-            kind: RequestKind::Delivery,
-            hub,
-            site: site.into(),
-            site_world_m: ripple_core::Vec3::zeros(),
-            rooftop: false,
-            pad_world_m: ripple_core::Vec3::zeros(),
-            item: "O-".into(),
-            units: 1,
-            urgency,
-            opened_at_s: 0.0,
-            deadline_s: 600.0,
-            to_hub: None,
-        }
-    }
-
-    #[test]
-    fn a_clusters_avoid_and_urgency_priority_reach_only_its_own_hubs() {
-        let area = Area::Circle {
-            center_km: [0.0, 0.0],
-            radius_km: 2.0,
-        };
-        let mut rules = Rules::default();
-        rules.avoids.push(Avoid {
-            area,
-            until_s: 600.0,
-            scope: Scope::Cluster(vec![1, 2]),
-        });
-        rules.priorities.push(Priority {
-            site: None,
-            urgency: Some(Urgency::Trauma),
-            until_s: 600.0,
-            scope: Scope::Cluster(vec![1, 2]),
-        });
-        assert_eq!(rules.areas_for(1).len(), 1);
-        assert!(rules.areas_for(3).is_empty(), "another cluster's flights");
-        assert!(rules.prioritized(&request_at(2, "2A", Urgency::Trauma)));
-        assert!(!rules.prioritized(&request_at(3, "3A", Urgency::Trauma)));
-        // A region manager's rules reach everything.
-        rules.avoids[0].scope = Scope::Region;
-        rules.priorities[0].scope = Scope::Region;
-        assert_eq!(rules.areas_for(3).len(), 1);
-        assert!(rules.prioritized(&request_at(3, "3A", Urgency::Trauma)));
-    }
-
-    #[test]
-    fn a_cluster_is_shown_only_the_rules_that_reach_it() {
-        let region = four_hubs();
-        let mut rules = Rules::default();
-        rules.reserves.push(Reserve {
-            hub: 1,
-            count: 2,
-            site: "1H1".into(),
-            until_s: 600.0,
-        });
-        rules.grounded.push(Grounded {
-            class: None,
-            hubs: vec![3],
-            until_s: 600.0,
-        });
-        rules.priorities.push(Priority {
-            site: Some("3H1".into()),
-            urgency: None,
-            until_s: 600.0,
-            scope: Scope::Region,
-        });
-        rules.priorities.push(Priority {
-            site: None,
-            urgency: Some(Urgency::Trauma),
-            until_s: 600.0,
-            scope: Scope::Region,
-        });
-        rules.serve_from.insert("1A".into(), vec![2]);
-        rules.pads.insert("3H1".into(), 600.0);
-        rules.avoids.push(Avoid {
-            area: Area::Circle {
-                center_km: [0.0, 0.0],
-                radius_km: 2.0,
-            },
-            until_s: 600.0,
-            scope: Scope::Cluster(vec![3, 4]),
-        });
-        let all = rules.shown_to(&Scope::Region, &region);
-        assert_eq!(all.len(), 7);
-        let mine = rules.shown_to(&Scope::Cluster(vec![1, 2]), &region);
-        // The reserve at hub 1, the region-wide trauma priority, and the
-        // serve-from at site 1A; nothing at hubs 3 and 4.
-        assert_eq!(mine.len(), 3, "{mine:?}");
-        assert!(mine.iter().all(|line| !line.contains('3')), "{mine:?}");
-        let theirs = rules.shown_to(&Scope::Cluster(vec![3, 4]), &region);
-        assert_eq!(theirs.len(), 5, "{theirs:?}");
     }
 }

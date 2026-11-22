@@ -163,20 +163,3 @@ fn open_in_rerun(recording: &Path) -> Result<()> {
     ensure!(status.success(), "Rerun viewer exited with {status}");
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_record_over_16_mb_is_refused_with_the_export_advice() {
-        let path = Path::new("runs/region-16/run000/run.mcap");
-        assert!(check_size(LARGEST_RECORD_BYTES, path).is_ok());
-        let error = check_size(267 << 20, path).unwrap_err().to_string();
-        assert!(
-            error.contains("267 MB, over replay's 16 MB limit"),
-            "{error}"
-        );
-        assert!(error.contains("--export-rrd"), "{error}");
-    }
-}

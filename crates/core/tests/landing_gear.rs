@@ -1,7 +1,7 @@
 //! FixedWing6DOF's landing gear on the ArduPilot JSBSim Rascal's wheels: it
-//! rests at the right height and attitude, survives a drop, holds on a gentle
-//! slope and rolls down a steep one, stops a rolling aircraft by friction,
-//! converges as the step shrinks, and refuses a step too long for its dampers.
+//! rests at the right height and attitude, survives a drop, stops a rolling
+//! aircraft by friction, lands on its wheels without a crash where a wingtip
+//! strike is one, and steers its tail wheel with the rudder.
 use anyhow::Result;
 use ripple_core::plugin::{
     AgentContext, Controller, Frame, PluginIo, PluginRegistry, Port, Ports, Unit,
@@ -276,76 +276,6 @@ fn slope(name: &str, rise: f32) -> Result<PathBuf> {
     Ok(header)
 }
 
-/// Facing downhill (west) on a slope, set down at rest; how far it has
-/// rolled east after `end_s`. (Rolling backwards would meet the air at 180
-/// degrees of attack, where the model's linear lift and drag, with no stall,
-/// brake it hard.)
-fn rolled_on_slope(rise: f32, end_s: f64) -> Result<f64> {
-    let terrain = slope(&format!("gear-slope-{rise}"), rise)?;
-    // The ground at x = 0 is 100 m up the slope from the grid's west edge.
-    let ground_m = f64::from(rise) * 100.0;
-    let nose_up_deg = rest_nose_up_deg() - f64::from(rise).atan().to_degrees();
-    let start = Vec3::new(0.0, 0.0, ground_m + touching_height_m() + 0.05);
-    let rascal = facing(start, 180.0, nose_up_deg, Vec3::zeros())?;
-    let mut scenario = scenario(rascal, 0.0025, end_s);
-    scenario.terrain = Some(terrain);
-    let frames = run(scenario)?;
-    Ok(frames.last().unwrap().entities[0].truth.position_world_m.x)
-}
-
-#[test]
-fn holds_on_a_gentle_slope_and_rolls_down_a_steep_one() -> Result<()> {
-    // Rolling friction 0.1 holds against a slope of up to about 0.1.
-    let gentle_m = rolled_on_slope(0.05, 4.0)?;
-    assert!(gentle_m.abs() < 0.02, "rolled {gentle_m} m on 5%");
-    // On 25% gravity along the slope, 0.24 g, beats friction, 0.1 g: it rolls
-    // downhill (west) about 0.14 g x 3 s^2 / 2, 6 m; a little more as lift
-    // lightens the wheels.
-    let steep_m = rolled_on_slope(0.25, 3.0)?;
-    assert!((-8.0..-5.5).contains(&steep_m), "rolled {steep_m} m on 25%");
-    Ok(())
-}
-
-#[test]
-fn a_drop_converges_as_the_step_shrinks() -> Result<()> {
-    let lowest = |dt_s: f64| -> Result<f64> {
-        let start = Vec3::new(0.0, 0.0, touching_height_m() + 0.5);
-        let frames = run(scenario(
-            rascal(start, rest_nose_up_deg(), Vec3::zeros())?,
-            dt_s,
-            1.0,
-        ))?;
-        Ok(frames.iter().map(height_m).fold(f64::INFINITY, f64::min))
-    };
-    // Against the finest step, the error shrinks with each halving. Contact
-    // switching on and off, and JSBSim's step-based rules (the compression
-    // speed cap and friction that stops a wheel within one step), make this
-    // closer to first order than RK4's fourth, at millimetres.
-    let steps = [0.0025, 0.00125, 0.000625, 0.0003125];
-    let lowest_m = steps.map(|dt_s| lowest(dt_s).unwrap());
-    let errors_m = lowest_m.map(|value| (value - lowest_m[3]).abs());
-    assert!(
-        errors_m[0] > errors_m[1] && errors_m[1] > errors_m[2],
-        "{errors_m:?}"
-    );
-    assert!(errors_m[0] < 2e-3, "{errors_m:?}");
-    Ok(())
-}
-
-#[test]
-fn refuses_a_step_too_long_for_the_dampers() -> Result<()> {
-    let start = Vec3::new(0.0, 0.0, touching_height_m());
-    let rascal = rascal(start, rest_nose_up_deg(), Vec3::zeros())?;
-    let Err(error) = run(scenario(rascal, 0.01, 1.0)) else {
-        panic!("dt 0.01 s must be refused");
-    };
-    assert!(
-        format!("{error:#}").contains("shorter motion step"),
-        "{error:#}"
-    );
-    Ok(())
-}
-
 /// Dropped from 0.5 m onto flat terrain, rolled `roll_deg`, with
 /// TerrainCollision checking the Rascal's nose (the propeller, from JSBSim's
 /// file) and wingtips (half its 2.70 m span); whether it survives 3 s.
@@ -409,28 +339,6 @@ fn a_rudder_steered_tail_wheel_turns_the_nose_with_the_rudder() -> Result<()> {
     assert!(
         steered > 3.0 * castered.abs(),
         "steered {steered}, castered {castered}"
-    );
-    Ok(())
-}
-
-#[test]
-fn an_input_steered_tail_wheel_turns_by_the_wheel_input_alone() -> Result<()> {
-    // The same wheel angle, now from the `wheel` input with the rudder
-    // centred: the turn is the wheel's, with no rudder airflow helping.
-    let by_rudder = turned_deg(Tail::ByRudder, 0.2, 0.0)?;
-    let by_input = turned_deg(Tail::ByWheelInput, 0.0, 0.2)?;
-    let input_ignored = turned_deg(Tail::ByWheelInput, 0.2, 0.0)?;
-    println!(
-        "by rudder {by_rudder:.1} deg, by input {by_input:.1} deg, rudder only {input_ignored:.1} deg"
-    );
-    assert!(by_input > 10.0, "by input {by_input} deg");
-    assert!(
-        (by_input - by_rudder).abs() < 0.3 * by_rudder,
-        "{by_input} vs {by_rudder}"
-    );
-    assert!(
-        input_ignored < 0.5 * by_input,
-        "rudder alone turned {input_ignored} deg"
     );
     Ok(())
 }

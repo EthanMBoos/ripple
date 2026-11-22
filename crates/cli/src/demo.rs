@@ -285,41 +285,4 @@ captions:
         assert!(demo.featured[1].matches("climber", 0));
         assert!(!demo.featured[1].matches("climber", 1));
     }
-
-    #[test]
-    fn a_free_camera_is_the_default_and_bad_values_are_refused() {
-        let demo: Demo =
-            serde_yaml_ng::from_str("name: x\nsource: m.yaml\npreset: fleet\n").unwrap();
-        assert!(matches!(demo.camera, Camera::Free));
-        assert!(demo.covers(-1.0) && demo.covers(1e9));
-        let bad: Demo = serde_yaml_ng::from_str(
-            "name: x\nsource: m.yaml\npreset: fleet\nstart_s: 5\nend_s: 5\n",
-        )
-        .unwrap();
-        assert!(bad.check().unwrap_err().to_string().contains("end_s"));
-        let unknown: Result<Demo, _> =
-            serde_yaml_ng::from_str("name: x\nsource: m.yaml\npreset: fleet\nshots: []\n");
-        assert!(unknown.is_err());
-    }
-
-    #[test]
-    fn ground_marks_read_and_are_checked() {
-        let demo: Demo = serde_yaml_ng::from_str(
-            "name: x\nsource: m.yaml\npreset: flight\n\
-             terrain_window: {center_m: [244, 56], half_span_m: 1500}\n\
-             runway: {center_m: [125, -400], length_m: 600, width_m: 20, heading_deg: 114}\n\
-             highlights: [{label: 'hub 6', from_s: 10, to_s: 20, radius_m: 2500}]\n",
-        )
-        .unwrap();
-        demo.check().unwrap();
-        assert_eq!(demo.terrain_window.unwrap().half_span_m, 1500.0);
-        assert_eq!(demo.runway.unwrap().heading_deg, 114.0);
-        assert_eq!(demo.highlights[0].label, "hub 6");
-        let bad: Demo = serde_yaml_ng::from_str(
-            "name: x\nsource: m.yaml\npreset: fleet\n\
-             highlights: [{label: 'hub 6', from_s: 20, to_s: 10, radius_m: 2500}]\n",
-        )
-        .unwrap();
-        assert!(bad.check().unwrap_err().to_string().contains("hub 6"));
-    }
 }

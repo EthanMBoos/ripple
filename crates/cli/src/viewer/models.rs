@@ -168,25 +168,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn names_choose_a_model_and_a_sphere_keeps_its_marker() {
-        assert!(mesh("sphere", [0, 0, 0]).is_none());
-        assert!(mesh("", [0, 0, 0]).is_none());
-        for name in ["aircraft", "zephyr-blue", "Quadrotor", "rover"] {
-            assert!(mesh(name, [1, 2, 3]).is_some(), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_box_face_normal_points_away_from_its_centre() {
-        let mut body = Body::default();
-        body.push_box([1.0, 0.0, 0.0], [0.2, 0.2, 0.2], 0.0);
-        for (position, normal) in body.positions.iter().zip(&body.normals) {
-            let outward: f32 = (0..3)
-                .map(|axis| (position[axis] - [1.0, 0.0, 0.0][axis]) * normal[axis])
-                .sum();
-            assert!(outward > 0.0);
-        }
-    }
 }

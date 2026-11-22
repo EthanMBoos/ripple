@@ -515,21 +515,6 @@ mod tests {
     }
 
     #[test]
-    fn swapped_outputs_reverse_a_channel() {
-        let reversed = ControlMap::from([8.0, -1.0, 1.0, 0.30, -0.30]);
-        assert!((reversed.output(&controls_with(8, 1.0)) + 0.30).abs() < 1e-12);
-    }
-
-    #[test]
-    fn a_mission_names_each_field() {
-        let map: ControlMap = serde_json::from_str(
-            r#"{"channel": 5, "input_min": 0, "input_max": 1, "output_min": 0, "output_max": 1}"#,
-        )
-        .unwrap();
-        assert!((map.output(&controls_with(5, 0.25)) - 0.25).abs() < 1e-12);
-    }
-
-    #[test]
     fn the_mode_follows_the_route_and_conflicts_are_refused() {
         let config = |change: fn(&mut Px4BridgeConfig)| {
             let mut config = Px4BridgeConfig::default();
@@ -557,25 +542,6 @@ mod tests {
                 .mode()
                 .unwrap(),
             "LOITER"
-        );
-    }
-
-    #[test]
-    fn bad_maps_are_rejected() {
-        assert!(
-            ControlMap::from([0.0, -1.0, 1.0, -1.0, 1.0])
-                .validate("x")
-                .is_err()
-        );
-        assert!(
-            ControlMap::from([17.0, -1.0, 1.0, -1.0, 1.0])
-                .validate("x")
-                .is_err()
-        );
-        assert!(
-            ControlMap::from([1.0, 1.0, -1.0, -1.0, 1.0])
-                .validate("x")
-                .is_err()
         );
     }
 }

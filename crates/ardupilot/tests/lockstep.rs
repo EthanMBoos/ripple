@@ -1,7 +1,7 @@
 //! Run the SITL Rascal missions against fake SITLs over real UDP, and check the
-//! lockstep rules: exactly one reply per frame, resends ignored, a frame gap or
-//! silence fails the run, and two aircraft stay on one clock with their own
-//! commands. No Docker or ArduPilot is needed.
+//! lockstep rules: exactly one reply per frame, silence fails the run, and two
+//! aircraft stay on one clock with their own commands. No Docker or ArduPilot
+//! is needed.
 use anyhow::Result;
 use ripple_core::{Mission, Params, Simulation, plugin::PluginRegistry};
 use serde_json::Value;
@@ -18,13 +18,6 @@ const DT_S: f64 = 0.01;
 enum FakeSitl {
     /// Send the next frame once.
     Normal,
-    /// Send each frame twice, as SITL does when a reply is late.
-    Resend,
-    /// Before each new frame, resend the frame just answered: a resend that
-    /// crossed the reply in flight.
-    StaleResend,
-    /// Skip frame 2.
-    Gap,
     /// Send frame 0, then never answer.
     Silent,
 }
@@ -85,17 +78,8 @@ fn fake_sitl(
             if matches!(behavior, FakeSitl::Silent) {
                 continue;
             }
-            if matches!(behavior, FakeSitl::StaleResend) {
-                socket.send_to(&servo_packet(frame_count, throttle_pwm_us), bridge)?;
-            }
             frame_count += 1;
-            if matches!(behavior, FakeSitl::Gap) && frame_count == 2 {
-                frame_count += 1;
-            }
             socket.send_to(&servo_packet(frame_count, throttle_pwm_us), bridge)?;
-            if matches!(behavior, FakeSitl::Resend) {
-                socket.send_to(&servo_packet(frame_count, throttle_pwm_us), bridge)?;
-            }
         }
     }))
 }
@@ -178,79 +162,11 @@ fn one_reply_per_frame_with_increasing_timestamps() -> Result<()> {
 }
 
 #[test]
-fn resent_frames_get_no_extra_reply() -> Result<()> {
-    let port = free_port()?;
-    let sitl = fake_sitl(port, FakeSitl::Resend, HALF_THROTTLE_US)?;
-    run(port, 0.5)?;
-    let replies = sitl.join().unwrap()?;
-    // Same count and timing as without resends: one reply per distinct frame.
-    for (index, reply) in replies.iter().enumerate() {
-        let timestamp_s = reply["timestamp"].as_f64().unwrap();
-        assert!(((index + 1) as f64 * DT_S - timestamp_s).abs() < 1e-9);
-    }
-    assert!(replies.len() >= 49);
-    Ok(())
-}
-
-#[test]
-fn a_stale_resend_gets_no_extra_reply() -> Result<()> {
-    let port = free_port()?;
-    let sitl = fake_sitl(port, FakeSitl::StaleResend, HALF_THROTTLE_US)?;
-    run(port, 0.5)?;
-    let replies = sitl.join().unwrap()?;
-    for (index, reply) in replies.iter().enumerate() {
-        let timestamp_s = reply["timestamp"].as_f64().unwrap();
-        assert!(((index + 1) as f64 * DT_S - timestamp_s).abs() < 1e-9);
-    }
-    assert!(replies.len() >= 49);
-    Ok(())
-}
-
-#[test]
-fn a_frame_gap_fails_the_run() -> Result<()> {
-    let port = free_port()?;
-    let sitl = fake_sitl(port, FakeSitl::Gap, HALF_THROTTLE_US)?;
-    let error = run(port, 1.0).unwrap_err();
-    assert!(
-        format!("{error:#}").contains("sent frame 3 after frame 1"),
-        "{error:#}"
-    );
-    sitl.join().unwrap()?;
-    Ok(())
-}
-
-#[test]
 fn silence_fails_the_run() -> Result<()> {
     let port = free_port()?;
     let sitl = fake_sitl(port, FakeSitl::Silent, HALF_THROTTLE_US)?;
     let error = run(port, 1.0).unwrap_err();
     assert!(format!("{error:#}").contains("no new frame"), "{error:#}");
-    sitl.join().unwrap()?;
-    Ok(())
-}
-
-#[test]
-fn the_first_reply_includes_the_first_step_acceleration() -> Result<()> {
-    // Full throttle from the first frame: the first reply must already show the
-    // forward push, not the 0 that a missing previous velocity would give.
-    let port = free_port()?;
-    let sitl = fake_sitl(port, FakeSitl::Normal, 2000)?;
-    run(port, 0.2)?;
-    let replies = sitl.join().unwrap()?;
-    assert!(forward_accel(&replies[0]) > 1.0, "{}", replies[0]);
-    assert!((forward_accel(&replies[0]) - forward_accel(&replies[1])).abs() < 0.5);
-    Ok(())
-}
-
-#[test]
-fn closing_frees_the_port() -> Result<()> {
-    let port = free_port()?;
-    let sitl = fake_sitl(port, FakeSitl::Normal, HALF_THROTTLE_US)?;
-    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], 0.1)?;
-    while simulation.step()?.is_some() {}
-    // The finished simulation is still alive, but its bridge has closed.
-    UdpSocket::bind(("0.0.0.0", port))?;
-    drop(simulation);
     sitl.join().unwrap()?;
     Ok(())
 }

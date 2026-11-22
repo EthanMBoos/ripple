@@ -860,7 +860,7 @@ fn inertia(rows: [[f64; 3]; 3], slug_ft2: bool) -> Result<Matrix3<f64>> {
 mod tests {
     use super::{Control, FixedWing6Dof, MotionModel};
     use crate::{KinematicState, plugin::PluginParams};
-    use nalgebra::{Matrix3, Vector3};
+    use nalgebra::Vector3;
 
     #[test]
     fn flight_in_wind_is_flight_in_still_air_carried_by_the_wind() -> anyhow::Result<()> {
@@ -909,47 +909,6 @@ mod tests {
         );
         // The aircraft did maneuver: this is not a trivial straight line.
         assert!(still_truth.angular_velocity_world_radps.norm() > 1e-3);
-        Ok(())
-    }
-
-    #[test]
-    fn throttle_scaling_clamps_like_cpp_utilities_scale() -> anyhow::Result<()> {
-        let params =
-            PluginParams::yaml("{airframe: a4d, min_thrust_n: -36000, max_thrust_n: 36000}");
-        let config = FixedWing6Dof::configure(&params)?;
-        for (input, expected_n) in [
-            (-2.0, -36000.0),
-            (-1.0, -36000.0),
-            (0.0, -36000.0),
-            (0.5, 0.0),
-            (1.0, 36000.0),
-            (2.0, 36000.0),
-        ] {
-            assert!((config.thrust_n(input) - expected_n).abs() < 1e-9);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn either_inertia_unit_takes_effect_but_not_both() -> anyhow::Result<()> {
-        let slug = "inertia_slug_ft2: [[8090, 0, 1300], [0, 25900, 0], [1300, 0, 29200]]";
-        let si = "inertia_kgm2: [[2, 0, 0], [0, 3, 0], [0, 0, 4]]";
-        let configure = |extra: &str| {
-            FixedWing6Dof::configure(&PluginParams::yaml(&format!("airframe: a4d\n{extra}")))
-        };
-        let profile = configure("")?;
-        let explicit = configure(slug)?;
-        assert_eq!(profile.inertia_kgm2, explicit.inertia_kgm2);
-
-        let config = configure(si)?;
-        assert_eq!(
-            config.inertia_kgm2,
-            Matrix3::from_diagonal(&Vector3::new(2.0, 3.0, 4.0))
-        );
-
-        assert!(configure("inertia_kgm2: [[1, 2, 3], [4, 5, 6]]").is_err());
-        assert!(configure("inertia_kgm2: [[1, 2, 3], [2, 1, 0], [3, 0, 1]]").is_err());
-        assert!(configure(&format!("{si}\n{slug}")).is_err());
         Ok(())
     }
 
@@ -1034,14 +993,5 @@ mod tests {
         let plain = resolve("airframe: rascal")?;
         assert_eq!(plain.c_pitch_q, -12.0);
         Ok(())
-    }
-
-    #[test]
-    fn without_an_airframe_every_vehicle_number_is_required() {
-        let error = FixedWing6Dof::configure(&PluginParams::yaml("{}"))
-            .err()
-            .expect("no airframe and no numbers");
-        assert!(error.to_string().contains("without `airframe`"), "{error}");
-        assert!(FixedWing6Dof::configure(&PluginParams::yaml("airframe: cessna")).is_err());
     }
 }

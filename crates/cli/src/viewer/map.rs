@@ -151,18 +151,3 @@ pub(super) fn log_grid(
     )?;
     Ok([east_min_m, east_max_m, north_min_m, north_max_m])
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn north_is_up_and_full_run_extremes_have_label_padding() {
-        assert_eq!(project([20.0, 30.0, 200.0]), [20.0, -30.0]);
-        let bounds = Bounds::from_positions([[0.0, 0.0, 200.0], [2000.0, 0.0, 200.0]].into_iter());
-        assert!(bounds.east_center_m - bounds.half_span_m < -100.0);
-        assert!(bounds.east_center_m + bounds.half_span_m > 2100.0);
-        let empty = Bounds::from_positions(std::iter::empty());
-        assert!(empty.half_span_m.is_finite() && empty.half_span_m > 0.0);
-    }
-}

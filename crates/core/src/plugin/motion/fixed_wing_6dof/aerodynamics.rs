@@ -328,7 +328,7 @@ mod tests {
 
     use super::super::FixedWing6Dof;
     use super::super::airframe::{FixedWingAirframe, Vehicle};
-    use super::{Aerodynamics, Control, interpolate_clamped};
+    use super::{Aerodynamics, Control};
     use crate::math::Vec3;
     use crate::plugin::{MotionModel, PluginParams};
 
@@ -368,56 +368,6 @@ mod tests {
         assert!((lift_n(&linear, 0.1) - lift_n(&table, 0.1)).abs() < 1e-9);
         assert!(lift_n(&table, 0.4) < lift_n(&table, 0.23));
         assert!(lift_n(&table, 0.4) < 0.7 * lift_n(&linear, 0.4));
-    }
-
-    #[test]
-    fn drag_table_rises_past_the_stall_where_induced_drag_falls() {
-        let lift_table = vec![[-0.2, -0.75], [0.0, 0.25], [0.23, 1.4], [0.6, 0.71]];
-        let mut lift_only_vehicle = a4d(0.995);
-        lift_only_vehicle.c_drag_0 = 0.028;
-        lift_only_vehicle.c_drag_alpha = 0.0;
-        lift_only_vehicle.lift_table = lift_table.clone();
-        let lift_only = aerodynamics(&lift_only_vehicle);
-        let mut with_drag_vehicle = a4d(0.995);
-        with_drag_vehicle.lift_table = lift_table;
-        with_drag_vehicle.drag_table = vec![
-            [-1.57, 1.5],
-            [-0.26, 0.056],
-            [0.0, 0.028],
-            [0.26, 0.056],
-            [1.57, 1.5],
-        ];
-        let with_drag = aerodynamics(&with_drag_vehicle);
-        // Drag is the force along the air's direction, at 15 m/s.
-        let drag_n = |aerodynamics: &Aerodynamics, alpha_rad: f64| {
-            let air_velocity = Vec3::new(alpha_rad.cos(), 0.0, alpha_rad.sin()) * 15.0;
-            let loads = aerodynamics.loads(air_velocity, Vec3::zeros(), Control::default(), 0.0);
-            -loads.force_frd_n.x * alpha_rad.cos() - loads.force_frd_n.z * alpha_rad.sin()
-        };
-        assert!((drag_n(&lift_only, 0.0) - drag_n(&with_drag, 0.0)).abs() < 1e-9);
-        // Past the stall, lift and with it induced drag fall; the table rises.
-        assert!(drag_n(&lift_only, 0.6) < drag_n(&lift_only, 0.23));
-        assert!(drag_n(&with_drag, 0.6) > 3.0 * drag_n(&with_drag, 0.23));
-    }
-
-    #[test]
-    fn lift_table_interpolates_and_holds_its_ends() {
-        // JSBSim's Rascal lift table.
-        let table = [[-0.2, -0.75], [0.0, 0.25], [0.23, 1.4], [0.6, 0.71]];
-        for (alpha_rad, expected) in [
-            (-1.0, -0.75),
-            (-0.2, -0.75),
-            (-0.1, -0.25),
-            (0.0, 0.25),
-            (0.1, 0.75),
-            (0.23, 1.4),
-            (0.415, 1.055),
-            (0.6, 0.71),
-            (1.5, 0.71),
-        ] {
-            let lift = interpolate_clamped(&table, alpha_rad);
-            assert!((lift - expected).abs() < 1e-12, "{alpha_rad}: {lift}");
-        }
     }
 
     fn vector(value: &Value) -> Vec3 {

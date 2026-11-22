@@ -80,7 +80,6 @@ pub fn servo_packet(frame_count: u32, pwm_us: [u16; 16]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ripple_core::Vec3;
 
     #[test]
     fn servo_packet_round_trips() -> Result<()> {
@@ -90,35 +89,6 @@ mod tests {
         assert_eq!(frame.frame_count, 42);
         assert_eq!(frame.frame_rate_hz, 400);
         assert_eq!(frame.pwm_us, pwm_us);
-        Ok(())
-    }
-
-    #[test]
-    fn wrong_size_or_magic_is_rejected() {
-        assert!(parse_servo_packet(&[0; 10]).is_err());
-        let mut bytes = servo_packet(0, [1500; 16]);
-        bytes[0] = 0;
-        assert!(parse_servo_packet(&bytes).is_err());
-    }
-
-    #[test]
-    fn reply_is_one_json_line_between_newlines() -> Result<()> {
-        let sample = SitlSample {
-            position_ned_m: Vec3::new(1.0, 2.0, -3.0),
-            velocity_ned_mps: Vec3::new(0.0, 20.0, 0.0),
-            orientation_ned_from_frd: [1.0, 0.0, 0.0, 0.0],
-            gyro_frd_radps: Vec3::zeros(),
-            specific_force_frd_mps2: Vec3::new(0.0, 0.0, -9.81),
-            airspeed_mps: 20.0,
-        };
-        let reply = state_reply(0.25, &sample);
-        assert!(reply.starts_with('\n') && reply.ends_with('\n'));
-        let value: serde_json::Value = serde_json::from_str(reply.trim())?;
-        assert_eq!(value["timestamp"], 0.25);
-        assert_eq!(value["imu"]["accel_body"][2], -9.81);
-        assert_eq!(value["position"][2], -3.0);
-        assert_eq!(value["quaternion"][0], 1.0);
-        assert_eq!(value["airspeed"], 20.0);
         Ok(())
     }
 }

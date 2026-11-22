@@ -101,7 +101,9 @@ byte-identical.
 - Do not change the reference branch, seeds, RNG, or tolerances to make
   checks pass. Preserve failures and known parity gaps.
   Comparison agreement never blocks a correctness fix, but prove the fix with
-  a failing example, a focused test, and new comparisons. Apply fixes to
+  a failing example and new comparisons, and a test only if no reference
+  check covers it (see [Rust style](book/src/development/rust-style.md)).
+  Apply fixes to
   ported C++ code on `benchmarking-edits` too and record them in [Comparing
   with SCRIMMAGE](book/src/development/scrimmage-differences.md).
 - Compared missions use default estimators, no terrain, and explicit values

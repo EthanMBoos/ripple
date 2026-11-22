@@ -169,9 +169,9 @@ impl StateNoise {
 
 #[cfg(test)]
 mod tests {
-    use super::{FIRST_READING, NoisyState, SENSOR_PHASE_READING, StateNoise};
-    use crate::math::{EulerAngles, KinematicState, Quaternion, StateCovariance, Vec3};
-    use crate::plugin::{PluginParams, PluginRandom, Sensor};
+    use super::{NoisyState, SENSOR_PHASE_READING, StateNoise};
+    use crate::math::{EulerAngles, KinematicState, Quaternion, Vec3};
+    use crate::plugin::{PluginRandom, Sensor};
 
     fn sensor(stddev: f64) -> NoisyState {
         NoisyState::new(&StateNoise {
@@ -185,48 +185,6 @@ mod tests {
 
     fn random() -> PluginRandom {
         PluginRandom::new(123, 1, "NoisyState:0")
-    }
-
-    #[test]
-    fn without_parameters_there_is_no_noise() -> anyhow::Result<()> {
-        let sensor = NoisyState::new(&NoisyState::configure(&PluginParams::yaml("{}"))?);
-        let truth = KinematicState {
-            position_world_m: Vec3::new(10.0, 20.0, 30.0),
-            velocity_world_mps: Vec3::new(3.0, 4.0, 5.0),
-            ..KinematicState::default()
-        };
-        let sample = sensor.measure(&truth, &random(), SENSOR_PHASE_READING)?;
-        assert_eq!(sample.mean.position_world_m, truth.position_world_m);
-        assert_eq!(sample.mean.velocity_world_mps, truth.velocity_world_mps);
-        let (q, expected) = (
-            sample.mean.orientation_world_from_body,
-            truth.orientation_world_from_body,
-        );
-        assert_eq!(
-            [q.w, q.x, q.y, q.z],
-            [expected.w, expected.x, expected.y, expected.z]
-        );
-        // No noise is reported as an exact measurement.
-        assert_eq!(sample.covariance, StateCovariance::zero());
-        Ok(())
-    }
-
-    #[test]
-    fn zero_noise_reports_the_bias_and_the_true_angular_velocity() -> anyhow::Result<()> {
-        let truth = KinematicState {
-            position_world_m: Vec3::new(10.0, 20.0, 30.0),
-            velocity_world_mps: Vec3::new(3.0, 4.0, 5.0),
-            angular_velocity_world_radps: Vec3::repeat(7.0),
-            ..KinematicState::default()
-        };
-        let sample = sensor(0.0)
-            .measure(&truth, &random(), SENSOR_PHASE_READING)?
-            .mean;
-        assert_eq!(sample.position_world_m, Vec3::new(12.0, 22.0, 32.0));
-        assert_eq!(sample.velocity_world_mps, Vec3::new(2.0, 3.0, 4.0));
-        assert_eq!(sample.angular_velocity_world_radps, Vec3::repeat(7.0));
-        assert_eq!(truth.position_world_m, Vec3::new(10.0, 20.0, 30.0));
-        Ok(())
     }
 
     #[test]
@@ -250,40 +208,6 @@ mod tests {
             .orientation_world_from_body
             .rotate_body_to_world(Vec3::x());
         assert!((nose - Vec3::new(-1.0, 0.0, 0.0)).norm() < 1e-12);
-        Ok(())
-    }
-
-    #[test]
-    fn each_error_is_the_number_keyed_by_reading_quantity_and_axis() -> anyhow::Result<()> {
-        let random = random().at_tick(4);
-        let sample = sensor(0.5)
-            .measure(&KinematicState::default(), &random, SENSOR_PHASE_READING)?
-            .mean;
-        for axis in 0..3 {
-            let key = |quantity| [SENSOR_PHASE_READING, quantity, axis as u64];
-            assert_eq!(
-                sample.position_world_m[axis],
-                random.normal(&key(0), 2.0, 0.5)?
-            );
-            assert_eq!(
-                sample.velocity_world_mps[axis],
-                random.normal(&key(1), -1.0, 0.5)?
-            );
-        }
-        // Another tick, another number.
-        let later = sensor(0.5)
-            .measure(
-                &KinematicState::default(),
-                &random.at_tick(5),
-                SENSOR_PHASE_READING,
-            )?
-            .mean;
-        assert_ne!(later.position_world_m, sample.position_world_m);
-        // The first reading, taken in the same tick, has its own numbers.
-        let first = sensor(0.5)
-            .measure(&KinematicState::default(), &random, FIRST_READING)?
-            .mean;
-        assert_ne!(first.position_world_m, sample.position_world_m);
         Ok(())
     }
 
@@ -316,20 +240,5 @@ mod tests {
         assert_eq!(reported.attitude(), nalgebra::Matrix3::zeros());
         assert_eq!(reported.angular_velocity(), nalgebra::Matrix3::zeros());
         Ok(())
-    }
-
-    #[test]
-    fn invalid_noise_parameters_are_rejected() {
-        // Non-finite values never reach a plugin: loading a mission rejects them.
-        for params in [
-            "position_stddev_m: [0, -1, 0]",
-            "position_bias_m: [0, 1]",
-            "pos_noise_0: [0, 5]",
-        ] {
-            assert!(
-                NoisyState::configure(&PluginParams::yaml(params)).is_err(),
-                "{params}"
-            );
-        }
     }
 }

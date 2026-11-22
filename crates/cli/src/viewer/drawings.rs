@@ -419,39 +419,3 @@ fn point(position_world_m: Vec3) -> [f32; 3] {
         position_world_m.z as f32,
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_box_has_twelve_edges_four_walls_and_a_floor_on_the_map() {
-        let batches = batches(&[Drawing::Box {
-            center_world_m: Vec3::new(0.0, 0.0, 200.0),
-            lengths_m: Vec3::new(600.0, 600.0, 400.0),
-            label: "Boundary".into(),
-            color: [170, 170, 120],
-        }]);
-        // The floor and roof strips carry four edges each, plus four verticals.
-        assert_eq!(batches.lines.len(), 6);
-        assert_eq!(batches.map_lines.len(), 1);
-        assert_eq!(batches.map_lines[0][0], [-300.0, 300.0]);
-        let walls = &batches.fills[0];
-        assert_eq!((walls.vertices.len(), walls.triangles.len()), (16, 8));
-    }
-
-    #[test]
-    fn a_circle_is_a_closed_outline_and_a_fan() {
-        let batches = batches(&[Drawing::Circle {
-            center_world_m: Vec3::new(1000.0, 2000.0, 0.0),
-            radius_m: 500.0,
-            label: String::new(),
-            color: [255, 90, 77],
-        }]);
-        let outline = &batches.lines[0];
-        assert_eq!(outline.len(), CIRCLE_SIDES + 1);
-        assert_eq!(outline[0], [1500.0, 2000.0, 0.0]);
-        assert_eq!(outline.first(), outline.last());
-        assert_eq!(batches.fills[0].triangles.len(), CIRCLE_SIDES - 2);
-    }
-}

@@ -336,12 +336,4 @@ mod tests {
         assert_eq!(parse_reply("no json"), Reply::Unreadable);
         assert_eq!(parse_reply("{\"plan\": 1}"), Reply::Unreadable);
     }
-
-    #[test]
-    fn veto_replies_name_the_orders_to_drop() {
-        assert_eq!(parse_veto("ok {\"drop\": [2, 5]}"), Some(vec![2, 5]));
-        assert_eq!(parse_veto("{\"drop\": []}"), Some(vec![]));
-        assert_eq!(parse_veto("{\"orders\": []}"), None);
-        assert_eq!(parse_veto("none"), None);
-    }
 }

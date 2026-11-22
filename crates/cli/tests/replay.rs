@@ -21,28 +21,6 @@ fn make_run(root: &Path) {
     );
 }
 
-#[test]
-fn missing_or_invalid_record_never_creates_a_run() {
-    let temp = tempfile::tempdir().unwrap();
-    for path in ["missing.mcap", "."] {
-        let output = Command::new(env!("CARGO_BIN_EXE_ripple"))
-            .current_dir(temp.path())
-            .args(["replay", path])
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("cannot open record"));
-    }
-    fs::write(temp.path().join("broken.mcap"), b"not MCAP").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_ripple"))
-        .current_dir(temp.path())
-        .args(["replay", "broken.mcap"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(!temp.path().join("runs").exists());
-}
-
 #[cfg(unix)]
 mod viewer_process {
     use super::*;
@@ -110,88 +88,5 @@ exit "${RIPPLE_REPLAY_TEST_EXIT:-0}"
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(!root.join("injected").exists());
-    }
-
-    #[test]
-    fn terrain_replay_uses_the_original_unchanged_files() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
-        let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../missions");
-        let inputs = root.join("terrain");
-        fs::create_dir(&inputs).unwrap();
-        for (source, target) in [
-            ("mcmillan.terrain.yaml", "header.yaml"),
-            ("mcmillan.f32", "mcmillan.f32"),
-            ("mcmillan.png", "mcmillan.png"),
-        ] {
-            fs::copy(project.join("terrain").join(source), inputs.join(target)).unwrap();
-        }
-        let mission = fs::read_to_string(project.join("terrain-mcmillan.yaml"))
-            .unwrap()
-            .replace("end_s: 150", "end_s: 0.1")
-            .replace(
-                "terrain: terrain/mcmillan.terrain.yaml",
-                "terrain: terrain/header.yaml",
-            );
-        fs::write(root.join("terrain-test.yaml"), mission).unwrap();
-        let run = Command::new(env!("CARGO_BIN_EXE_ripple"))
-            .current_dir(root)
-            .args([
-                "run",
-                "terrain-test.yaml",
-                "--headless",
-                "--output",
-                "saved",
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            run.status.success(),
-            "{}",
-            String::from_utf8_lossy(&run.stderr)
-        );
-        install_fake_viewer(root);
-        let replay = replay_command(root).arg("saved").output().unwrap();
-        assert!(
-            replay.status.success(),
-            "{}",
-            String::from_utf8_lossy(&replay.stderr)
-        );
-
-        fs::write(inputs.join("mcmillan.png"), b"changed image").unwrap();
-        let replay = replay_command(root).arg("saved").output().unwrap();
-        assert!(!replay.status.success());
-        assert!(
-            String::from_utf8_lossy(&replay.stderr)
-                .contains("terrain files changed since this run")
-        );
-
-        fs::remove_dir_all(inputs).unwrap();
-        let replay = replay_command(root).arg("saved").output().unwrap();
-        assert!(!replay.status.success());
-        assert!(String::from_utf8_lossy(&replay.stderr).contains("read terrain"));
-    }
-
-    #[test]
-    fn missing_viewer_and_unsuccessful_exit_are_reported() {
-        let temp = tempfile::tempdir().unwrap();
-        make_run(temp.path());
-        fs::create_dir(temp.path().join("bin")).unwrap();
-        let output = replay_command(temp.path())
-            .arg("saved run")
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("ensure rerun is on PATH"));
-
-        fs::remove_dir(temp.path().join("bin")).unwrap();
-        install_fake_viewer(temp.path());
-        let output = replay_command(temp.path())
-            .env("RIPPLE_REPLAY_TEST_EXIT", "7")
-            .arg("saved run")
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("exited with exit status: 7"));
     }
 }

@@ -26,8 +26,6 @@ pub mod motion;
 pub mod network;
 mod registry;
 pub mod sensor;
-#[cfg(test)]
-mod tests;
 
 pub use crate::common::{Pairs, PluginRandom, SpatialIndex, TruthContacts};
 pub use crate::drawing::Drawing;

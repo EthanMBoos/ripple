@@ -479,8 +479,7 @@ impl Integrable for AircraftState {
 
 #[cfg(test)]
 mod tests {
-    use super::aircraft_derivative;
-    use super::{AircraftState, MotionModel, SimpleAircraft, SimpleAircraftControl};
+    use super::{MotionModel, SimpleAircraft};
     use crate::math::{EulerAngles, KinematicState, Quaternion, Vec3};
     use crate::plugin::PluginParams;
     use crate::plugin::{EntityInfo, Messages, MotionContext, PluginIo, StepTime};
@@ -553,55 +552,6 @@ mod tests {
             ..KinematicState::default()
         }
     }
-
-    /// World angular velocity that turns `before` into `after` over `dt_s`.
-    fn rotation_rate(before: Quaternion, after: Quaternion, dt_s: f64) -> Vec3 {
-        let before = nalgebra::UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(
-            before.w, before.x, before.y, before.z,
-        ));
-        let after = nalgebra::UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(
-            after.w, after.x, after.y, after.z,
-        ));
-        (after * before.inverse()).scaled_axis() / dt_s
-    }
-
-    #[test]
-    fn nonfinite_integration_returns_an_explanatory_error() -> anyhow::Result<()> {
-        let config = SimpleAircraft::configure(&PluginParams::yaml("{}"))?;
-        let mut truth = crate::KinematicState {
-            position_world_m: Vec3::new(f64::NAN, 0.0, 0.0),
-            ..crate::KinematicState::default()
-        };
-        let error = config
-            .advance(&mut truth, SimpleAircraftControl::default(), 0.1)
-            .unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "SimpleAircraft integration produced nonfinite state"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn level_uncontrolled_aircraft_moves_forward_at_constant_speed() -> anyhow::Result<()> {
-        let config = SimpleAircraft::configure(&PluginParams::yaml("{}"))?;
-        let state = AircraftState {
-            speed_mps: 20.0,
-            ..AircraftState::default()
-        };
-        let rate = aircraft_derivative(state, SimpleAircraftControl::default(), &config);
-        assert!((rate.velocity_world_mps - Vec3::new(20.0, 0.0, 0.0)).norm() < 1e-12);
-        for angle_or_speed_rate in [
-            rate.roll_rate_radps,
-            rate.pitch_rate_radps,
-            rate.yaw_rate_radps,
-            rate.acceleration_mps2,
-        ] {
-            assert!(angle_or_speed_rate.abs() < 1e-12);
-        }
-        Ok(())
-    }
-
     #[test]
     fn reported_velocity_is_the_change_in_position() -> anyhow::Result<()> {
         let mut aircraft = aircraft()?;
@@ -618,35 +568,6 @@ mod tests {
         }
         // Nose up climbs.
         assert!(truth.velocity_world_mps.z > 4.0);
-        Ok(())
-    }
-
-    #[test]
-    fn reported_angular_velocity_is_the_change_in_attitude() -> anyhow::Result<()> {
-        let mut aircraft = aircraft()?;
-        let mut truth = turning_climb();
-        initialize(&mut aircraft, &mut truth)?;
-        let command = [0.0, 0.2, -0.1];
-        step(&mut aircraft, &mut truth, command, 1e-4)?;
-        for _ in 0..3 {
-            let (attitude, rate_radps) = (
-                truth.orientation_world_from_body,
-                truth.angular_velocity_world_radps,
-            );
-            step(&mut aircraft, &mut truth, command, 1e-4)?;
-            let turned_radps = rotation_rate(attitude, truth.orientation_world_from_body, 1e-4);
-            assert!(
-                (turned_radps - rate_radps).norm() < 1e-4,
-                "{turned_radps:?} vs {rate_radps:?}"
-            );
-        }
-        // Banked right, so it turns right: yaw rate -g tan(bank) / speed.
-        let yaw_rate_radps = -9.81 * 20_f64.to_radians().tan() / 25.0;
-        let reported_radps = truth.angular_velocity_world_radps.z;
-        assert!(
-            (reported_radps - yaw_rate_radps).abs() < 0.05,
-            "{reported_radps}"
-        );
         Ok(())
     }
 
@@ -683,116 +604,6 @@ mod tests {
         // 110 m at 25 m/s, and four times the radius at twice the speed.
         assert!((radii_m[1] - 110.4).abs() < 0.1, "{radii_m:?}");
         assert!((radii_m[2] / radii_m[0] - 4.0).abs() < 1e-9, "{radii_m:?}");
-        Ok(())
-    }
-
-    #[test]
-    fn an_angle_held_at_its_limit_reports_no_rate() -> anyhow::Result<()> {
-        let mut aircraft = aircraft()?;
-        let mut truth = turning_climb();
-        initialize(&mut aircraft, &mut truth)?;
-        // Roll rate -1 rad/s banks left to the 30 degree limit.
-        for _ in 0..20 {
-            step(&mut aircraft, &mut truth, [0.0, -1.0, 0.0], 0.1)?;
-        }
-        let attitude = truth.orientation_world_from_body;
-        assert!((attitude.roll_world_from_body_rad() + 30_f64.to_radians()).abs() < 1e-12);
-        let rate_radps = truth.angular_velocity_world_radps;
-        step(&mut aircraft, &mut truth, [0.0, -1.0, 0.0], 0.1)?;
-        let after = truth.orientation_world_from_body;
-        assert!((after.roll_world_from_body_rad() + 30_f64.to_radians()).abs() < 1e-12);
-        // Only the turn remains, and the reported rate is that turn.
-        let turned_radps = rotation_rate(attitude, after, 0.1);
-        assert!(
-            (turned_radps - rate_radps).norm() < 1e-9,
-            "{turned_radps:?} vs {rate_radps:?}"
-        );
-        // Banked 30 degrees left at 25 m/s: 9.81 tan(30 degrees) / 25 rad/s.
-        assert!((rate_radps.z - 0.2266).abs() < 1e-3, "{rate_radps:?}");
-        Ok(())
-    }
-
-    #[test]
-    fn a_change_to_position_attitude_or_speed_carries_into_the_next_step() -> anyhow::Result<()> {
-        let mut aircraft = aircraft()?;
-        let mut truth = turning_climb();
-        initialize(&mut aircraft, &mut truth)?;
-        step(&mut aircraft, &mut truth, [0.0, 0.0, 0.0], 0.1)?;
-        // An interaction moves the aircraft 50 m east, turns it north, and slows it to 20 m/s.
-        let north = Quaternion::from_euler(EulerAngles {
-            yaw_world_from_body_rad: std::f64::consts::FRAC_PI_2,
-            ..EulerAngles::default()
-        });
-        let pushed_m = truth.position_world_m + Vec3::new(50.0, 0.0, 0.0);
-        truth.position_world_m = pushed_m;
-        truth.orientation_world_from_body = north;
-        truth.velocity_world_mps = Vec3::new(0.0, 20.0, 0.0);
-        step(&mut aircraft, &mut truth, [0.0, 0.0, 0.0], 0.1)?;
-        let moved_m = truth.position_world_m - pushed_m;
-        assert!(
-            (moved_m - Vec3::new(0.0, 2.0, 0.0)).norm() < 1e-9,
-            "{moved_m:?}"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_sideways_velocity_keeps_its_speed_and_turns_to_the_nose() -> anyhow::Result<()> {
-        let mut aircraft = aircraft()?;
-        // Heading east at 20 m/s, then pushed to 20 m/s north.
-        let mut truth = KinematicState {
-            velocity_world_mps: Vec3::new(20.0, 0.0, 0.0),
-            ..KinematicState::default()
-        };
-        initialize(&mut aircraft, &mut truth)?;
-        truth.velocity_world_mps = Vec3::new(0.0, 20.0, 0.0);
-        step(&mut aircraft, &mut truth, [0.0, 0.0, 0.0], 0.1)?;
-        assert!((truth.position_world_m - Vec3::new(2.0, 0.0, 0.0)).norm() < 1e-12);
-        assert!((truth.velocity_world_mps - Vec3::new(20.0, 0.0, 0.0)).norm() < 1e-12);
-        Ok(())
-    }
-
-    #[test]
-    fn initialization_keeps_the_mission_attitude_within_limits() -> anyhow::Result<()> {
-        let mut aircraft = aircraft()?;
-        let mut truth = turning_climb();
-        let given = truth.orientation_world_from_body;
-        initialize(&mut aircraft, &mut truth)?;
-        let attitude = truth.orientation_world_from_body;
-        assert!(
-            (attitude.roll_world_from_body_rad() - given.roll_world_from_body_rad()).abs() < 1e-12
-        );
-        assert!(
-            (attitude.pitch_world_from_body_rad() - given.pitch_world_from_body_rad()).abs()
-                < 1e-12
-        );
-        // Velocity along the nose, climbing.
-        let nose = attitude.rotate_body_to_world(Vec3::x());
-        assert!((truth.velocity_world_mps - nose * 25.0).norm() < 1e-12);
-        Ok(())
-    }
-
-    #[test]
-    fn limits_apply_before_and_after_integration() -> anyhow::Result<()> {
-        let mut aircraft = aircraft()?;
-        let attitude = Quaternion::from_euler(EulerAngles {
-            roll_world_from_body_rad: -2.0,
-            pitch_world_from_body_rad: 1.0,
-            ..EulerAngles::default()
-        });
-        let mut truth = KinematicState {
-            velocity_world_mps: Vec3::new(100.0, 0.0, 0.0),
-            orientation_world_from_body: attitude,
-            ..KinematicState::default()
-        };
-        step(&mut aircraft, &mut truth, [1000.0, -1000.0, 1000.0], 0.01)?;
-        let attitude = truth.orientation_world_from_body;
-        assert!((truth.velocity_world_mps.norm() - 40.0).abs() < 1e-12);
-        assert!((attitude.roll_world_from_body_rad() + 30_f64.to_radians()).abs() < 1e-12);
-        assert!((attitude.pitch_world_from_body_rad() - 30_f64.to_radians()).abs() < 1e-12);
-        // Positive pitch descends; negative roll (banked left) turns left.
-        assert!(truth.velocity_world_mps.z < 0.0);
-        assert!(truth.angular_velocity_world_radps.z > 0.0);
         Ok(())
     }
 

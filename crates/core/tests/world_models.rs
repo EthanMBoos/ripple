@@ -52,19 +52,3 @@ fn global_boundary_changes_both_aircraft_paths_and_ground_hits_reach_metrics() -
     );
     Ok(())
 }
-
-#[test]
-fn ground_collision_respects_team_filter() -> Result<()> {
-    let simulation = run(Params::from([(
-        "interactions.GroundCollision.team".into(),
-        "'1'".into(),
-    )]))?;
-    assert_eq!(simulation.entities().len(), 3);
-    assert!(
-        !simulation
-            .events()
-            .iter()
-            .any(|event| event.kind == EventKind::GroundCollision)
-    );
-    Ok(())
-}

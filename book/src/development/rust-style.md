@@ -333,23 +333,36 @@ Prefer the existing fixed-size `nalgebra` types over adding an estimator DSL or
 unit framework. Add stronger unit or frame wrapper types only where repeated
 mistakes show that naming and tests are insufficient.
 
-## Tests express engineering invariants
+## Tests record references and the rules the proofs do not reach
 
-Put equation tests in the same module under `#[cfg(test)]` so private math does
-not become public for testing. Use integration tests for the public workflow.
-This is the same split used by
-[Cargo](https://github.com/rust-lang/cargo) and
-[ripgrep](https://github.com/BurntSushi/ripgrep).
+Three things check this code, and tests are the smallest of them. The
+engine's structure is proved with Verus ([Verifying the
+engine](verification.md)): phase order, what each plugin is lent and when,
+routing, spawning, removal. The models are compared with outside references
+by the Python checks in `reference/` ([Checks](../reference/checks.md)):
+SCRIMMAGE, RotorS, Crazyflow, JSBSim, Beard's Aerosonde. The book documents
+every behavior. A Rust test is for what neither a proof nor a check covers:
 
-Equation changes should include the smallest applicable checks:
+- a comparison against a published number or a closed form, such as the
+  Crazyflie hovering at Förster's command or a banked turn's radius growing
+  with speed squared;
+- a frame or sign convention, one test each: yaw sign, angle wrapping,
+  quaternion ordering, FRD to NED;
+- a rule of the engine that is trusted rather than proved: autonomy and
+  controllers see belief only, output is byte-identical with recording on
+  or off, a random label fixes its numbers, a user crate's plugins of every
+  kind work without engine edits;
+- one mission test per plugin crate, running its mission and checking the
+  outcome.
 
-- an analytically solvable or zero-effect case;
-- a convention test for frames, signs, quaternion ordering, or angle wrapping;
-- a deterministic fixed-seed sensor case;
-- a covariance symmetry and nonnegative-diagonal check; and
-- an end-to-end check that estimator-visible inputs remain separated from
-  hidden truth.
+Write a new test only when no proof, check, or existing test covers the
+claim, and one test per claim, not one per case. Configuration parsing,
+error wording, and machinery edge cases are not claims. A change that breaks
+a remaining test is a change of intent: make it deliberately and change the
+test to say the new intent.
 
+Equation tests live in the same module under `#[cfg(test)]`, so private
+math does not become public for testing; mission tests live in `tests/`.
 Name tests after the physical behavior they protect. Use tolerances with an
-explicit scale rather than exact floating-point equality unless equality is the
-property under test.
+explicit scale rather than exact floating-point equality unless equality is
+the property under test.

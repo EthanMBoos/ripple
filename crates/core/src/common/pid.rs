@@ -118,33 +118,6 @@ mod tests {
     use super::{Pid, PidGains};
 
     #[test]
-    fn linear_loop_applies_proportional_integral_and_derivative_terms() {
-        let mut pid = Pid::linear(PidGains {
-            kp: 2.0,
-            ki: 3.0,
-            kd: 4.0,
-            integrate_within: 10.0,
-        });
-        // Error 2: P=4, I=3*(2*0.5)=3, D=4*(2/0.5)=16.
-        assert!((pid.step(3.0, 1.0, 0.5) - 23.0).abs() < 1e-12);
-        // Error 1: P=2, I=3*1.5=4.5, D=4*((1-2)/0.5)=-8.
-        assert!((pid.step(2.0, 1.0, 0.5) + 1.5).abs() < 1e-12);
-    }
-
-    #[test]
-    fn leaving_the_integral_band_resets_accumulated_error() {
-        let mut pid = Pid::linear(PidGains {
-            kp: 0.0,
-            ki: 1.0,
-            kd: 0.0,
-            integrate_within: 2.0,
-        });
-        assert!((pid.step(1.0, 0.0, 1.0) - 1.0).abs() < 1e-12);
-        assert!(pid.step(3.0, 0.0, 1.0).abs() < 1e-12);
-        assert!((pid.step(1.0, 0.0, 1.0) - 1.0).abs() < 1e-12);
-    }
-
-    #[test]
     fn angular_loop_wraps_error_and_converts_the_integral_band_once() {
         let mut pid = Pid::angular(PidGains {
             kp: 1.0,

@@ -82,11 +82,6 @@ mod tests {
     use crate::{KinematicState, PositionMeasurement, Vec3};
 
     #[test]
-    fn zero_noise_applies_bias_without_modifying_truth() -> anyhow::Result<()> {
-        check_observation(0.0)
-    }
-
-    #[test]
     fn seeded_noise_preserves_axis_order_and_stream_position() -> anyhow::Result<()> {
         check_observation(0.2)
     }

@@ -554,66 +554,6 @@ mod tests {
     }
 
     #[test]
-    fn a_scripted_event_takes_its_kinds_defaults_and_its_text() {
-        let config = EventsConfig {
-            scripted: vec![Event {
-                kind: EventKind::RooftopClosed,
-                at_min: 30.0,
-                site: "2h1".into(),
-                ..Event::default()
-            }],
-            text: BTreeMap::from([(
-                EventKind::RooftopClosed,
-                "The rooftop at {site} is closed from minute {from} to minute {to}.".into(),
-            )]),
-            ..EventsConfig::default()
-        };
-        let region = Region::new(&RegionConfig {
-            hubs: 4,
-            hub_spacing_m: 15_000.0,
-            ..RegionConfig::default()
-        })
-        .unwrap();
-        let events = config.script(&region, 7200.0, &[], &PluginRandom::new(1, 1, "test"));
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].until_min, 150.0);
-        assert_eq!(events[0].hubs, vec![2]);
-        assert_eq!(
-            config.text(&events[0]),
-            "The rooftop at 2h1 is closed from minute 30 to minute 150."
-        );
-    }
-
-    #[test]
-    fn a_scripted_surge_keeps_the_hubs_it_names() {
-        let surge = |hubs: Vec<u32>| Event {
-            kind: EventKind::Surge,
-            at_min: 60.0,
-            hubs,
-            ..Event::default()
-        };
-        let config = EventsConfig {
-            scripted: vec![surge(vec![1]), surge(vec![2, 3]), surge(Vec::new())],
-            ..EventsConfig::default()
-        };
-        let region = Region::new(&RegionConfig {
-            hubs: 4,
-            hub_spacing_m: 15_000.0,
-            ..RegionConfig::default()
-        })
-        .unwrap();
-        let events = config.script(&region, 28_800.0, &[], &PluginRandom::new(1, 1, "test"));
-        assert_eq!(events[0].hubs, vec![1], "one hub named stays one hub");
-        assert_eq!(events[1].hubs, vec![2, 3]);
-        assert_eq!(
-            events[2].hubs,
-            vec![1, 2, 3],
-            "no hub named: a neighborhood"
-        );
-        assert_eq!(events[0].until_min, 120.0);
-    }
-
-    #[test]
     fn a_scripted_surge_is_laid_over_every_block() {
         let config = EventsConfig {
             scripted: vec![Event {

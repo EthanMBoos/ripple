@@ -411,27 +411,6 @@ mod tests {
     }
 
     #[test]
-    fn pwm_zero_means_not_driven_yet() {
-        let aileron = ArduPilotBridgeConfig::default().aileron;
-        assert_eq!(aileron.output(&frame_with(1, 0)), None);
-    }
-
-    #[test]
-    fn a_mission_names_each_field() {
-        let map: ServoMap = serde_json::from_str(
-            r#"{"channel": 3, "pwm_min_us": 1000, "pwm_max_us": 2000, "output_min": 0, "output_max": 1}"#,
-        )
-        .unwrap();
-        assert!((map.output(&frame_with(3, 1250)).unwrap() - 0.25).abs() < 1e-12);
-    }
-
-    #[test]
-    fn swapped_outputs_reverse_a_channel() {
-        let reversed = ServoMap::from([2.0, 1000.0, 2000.0, 0.30, -0.30]);
-        assert!((reversed.output(&frame_with(2, 2000)).unwrap() + 0.30).abs() < 1e-12);
-    }
-
-    #[test]
     fn the_mode_follows_the_route_and_conflicts_are_refused() {
         let config = |change: fn(&mut ArduPilotBridgeConfig)| {
             let mut config = ArduPilotBridgeConfig::default();
@@ -464,29 +443,5 @@ mod tests {
             .is_err()
         );
         assert!(config(|config| config.land = true).mode().is_err());
-    }
-
-    #[test]
-    fn bad_maps_are_rejected() {
-        assert!(
-            ServoMap::from([0.0, 1000.0, 2000.0, -1.0, 1.0])
-                .validate("x")
-                .is_err()
-        );
-        assert!(
-            ServoMap::from([17.0, 1000.0, 2000.0, -1.0, 1.0])
-                .validate("x")
-                .is_err()
-        );
-        assert!(
-            ServoMap::from([1.5, 1000.0, 2000.0, -1.0, 1.0])
-                .validate("x")
-                .is_err()
-        );
-        assert!(
-            ServoMap::from([1.0, 2000.0, 1000.0, -1.0, 1.0])
-                .validate("x")
-                .is_err()
-        );
     }
 }

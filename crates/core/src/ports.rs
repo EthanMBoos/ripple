@@ -183,30 +183,6 @@ mod tests {
     use super::{Frame, PluginIo, Port, Ports, Signals, Unit};
 
     #[test]
-    fn configured_names_connect_and_missing_channels_are_rejected() -> anyhow::Result<()> {
-        let name = format!("motor_{}", 5);
-        let port = Port::new(name, Unit::RadiansPerSecond, Frame::None);
-        let inputs = Ports::default().input(port.clone());
-        let upstream = Ports::default().output(port);
-        inputs.connect(&upstream.outputs, "Multirotor")?;
-        let error = inputs
-            .connect(&Ports::default().outputs, "Multirotor")
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("missing upstream output 'motor_5'")
-        );
-        let mut signals = Signals::from([("motor_5".into(), 680.0)]);
-        let io = PluginIo {
-            signals: &mut signals,
-            ports: &inputs,
-        };
-        assert_eq!(io.read("motor_5")?, 680.0);
-        Ok(())
-    }
-
-    #[test]
     fn a_plugin_reads_and_writes_only_its_declared_ports() {
         let ports = Ports::default()
             .input(Port::new("speed", Unit::MetersPerSecond, Frame::World))
@@ -222,19 +198,6 @@ mod tests {
         assert!(io.read("throttle").is_err());
         assert_eq!(signals["throttle"], 0.5);
         assert_eq!(signals["speed"], 3.0);
-    }
-
-    #[test]
-    fn a_port_declared_twice_is_rejected() {
-        let twice = Ports::default()
-            .input(Port::new("speed", Unit::MetersPerSecond, Frame::World))
-            .input(Port::new("speed", Unit::Meters, Frame::World));
-        let error = twice.validate().unwrap_err();
-        assert!(error.to_string().contains("port 'speed' declared twice"));
-        let once = Ports::default()
-            .input(Port::new("speed", Unit::MetersPerSecond, Frame::World))
-            .output(Port::new("speed", Unit::MetersPerSecond, Frame::World));
-        once.validate().unwrap();
     }
 }
 

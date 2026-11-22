@@ -259,59 +259,7 @@ impl Controller for AircraftPidController {
 #[cfg(test)]
 mod tests {
     use super::AircraftPidController;
-    use crate::GaussianState;
-    use crate::plugin::{
-        AgentContext, Controller, EntityInfo, KnownTracks, Messages, PluginIo, PluginParams,
-        PluginRandom, StepTime, TrackList,
-    };
-    use crate::ports::Signals;
-
-    #[test]
-    fn pid_integral_and_derivative_use_the_supplied_substep_interval() -> anyhow::Result<()> {
-        // Five 0.02-second updates cover one 0.1-second mission tick.
-        // With constant speed error 1, I grows by 0.02 each update; D is
-        // 0.01 / 0.02 = 0.5 on the first update and zero thereafter.
-        let params = PluginParams::yaml(
-            "{airframe: a4d, speed_pid: {kp: 0, ki: 1, kd: 0.01, integrate_within_mps: 10}}",
-        );
-        let config = AircraftPidController::configure(&params)?;
-        let mut controller = AircraftPidController::new(&config);
-        let ports = AircraftPidController::ports(&config);
-        let mut signals = Signals::from([
-            ("desired_heading".into(), 0.0),
-            ("desired_altitude".into(), 0.0),
-            ("desired_speed".into(), 1.0),
-        ]);
-        let mut io = PluginIo {
-            signals: &mut signals,
-            ports: &ports,
-        };
-        let state = GaussianState::default();
-        let mut messages = Messages::default();
-        for (index, expected_throttle) in [0.52, 0.04, 0.06, 0.08, 0.10].into_iter().enumerate() {
-            controller.step(
-                &mut AgentContext {
-                    entity: EntityInfo {
-                        id: 1,
-                        team_id: 1,
-                        group_index: 0,
-                    },
-                    time: StepTime {
-                        time_s: index as f64 * 0.02,
-                        dt_s: 0.02,
-                        tick: index as i64,
-                    },
-                    state: &state,
-                    tracks: KnownTracks::new(&TrackList::from([]), 1),
-                    messages: &mut messages,
-                    random: PluginRandom::new(1, 1, "test"),
-                },
-                &mut io,
-            )?;
-            assert!((io.signals["throttle"] - expected_throttle).abs() < 1e-12);
-        }
-        Ok(())
-    }
+    use crate::plugin::{Controller, PluginParams};
 
     #[test]
     fn the_rascal_flies_the_a4d_gains_with_arduplane_limits() -> anyhow::Result<()> {

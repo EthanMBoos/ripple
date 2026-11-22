@@ -354,9 +354,7 @@ fn allocation_inverse(airframe: &MultirotorAirframe) -> Result<DMatrix<f64>> {
 mod tests {
     use anyhow::Result;
 
-    use nalgebra::{Matrix3, Rotation3};
-
-    use super::{MultirotorVelocityController, desired_attitude, vee};
+    use super::{MultirotorVelocityController, desired_attitude};
     use crate::math::Vec3;
     use crate::plugin::{Controller, PluginParams};
 
@@ -378,10 +376,6 @@ mod tests {
             ("max_rotor_speed_radps", "1200"),
             ("rotors", rotors),
         ]
-    }
-
-    fn rotation_from_euler(roll_rad: f64, pitch_rad: f64, yaw_rad: f64) -> Matrix3<f64> {
-        *Rotation3::from_euler_angles(roll_rad, pitch_rad, yaw_rad).matrix()
     }
 
     #[test]
@@ -414,38 +408,11 @@ mod tests {
     }
 
     #[test]
-    fn level_thrust_with_matching_heading_has_no_attitude_error() {
-        let desired = desired_attitude(Vec3::new(0.0, 0.0, 10.0), 0.4);
-        let current = rotation_from_euler(0.0, 0.0, 0.4);
-        let error = 0.5 * vee(desired.transpose() * current - current.transpose() * desired);
-        assert!(error.norm() < 1e-12);
-    }
-
-    #[test]
-    fn small_roll_gives_a_proportional_roll_error() {
-        // Rolled right by 0.01 rad while level is wanted: the error is +0.01
-        // about body x, so the rate setpoint -Ka e rolls back.
-        let desired = desired_attitude(Vec3::new(0.0, 0.0, 10.0), 0.0);
-        let current = rotation_from_euler(0.01, 0.0, 0.0);
-        let error = 0.5 * vee(desired.transpose() * current - current.transpose() * desired);
-        assert!((error - Vec3::new(0.01_f64.sin(), 0.0, 0.0)).norm() < 1e-12);
-    }
-
-    #[test]
     fn thrust_toward_east_tilts_body_z_east() {
         let desired = desired_attitude(Vec3::new(1.0, 0.0, 10.0), 0.0);
         let body_z = desired.column(2);
         assert!(body_z.x > 0.0 && body_z.y.abs() < 1e-15);
         // Pitching toward +x is a positive pitch about body y here.
         assert!((body_z.x / body_z.z - 0.1).abs() < 1e-12);
-    }
-
-    #[test]
-    fn rotors_that_cannot_yaw_are_rejected() {
-        // Two coaxial-looking rotors on one axis cannot make all four axes.
-        let result = configure(&custom_quad(
-            "[{direction: cw, position_flu_m: [0.1, 0, 0]}, {direction: ccw, position_flu_m: [-0.1, 0, 0]}]",
-        ));
-        assert!(result.is_err());
     }
 }

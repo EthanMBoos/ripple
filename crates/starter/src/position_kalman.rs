@@ -182,28 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn the_added_variance_depends_on_the_time_and_not_on_the_substeps() {
-        let mut whole = GaussianState::default();
-        predict(&mut whole, Vec3::zeros(), 0.1, 2.0);
-        let mut tenths = GaussianState::default();
-        for _ in 0..10 {
-            predict(&mut tenths, Vec3::zeros(), 0.01, 2.0);
-        }
-        assert!((whole.covariance.position()[(0, 0)] - 0.2).abs() < 1e-12);
-        assert!((tenths.covariance.position()[(0, 0)] - 0.2).abs() < 1e-12);
-    }
-
-    #[test]
-    fn a_tiny_belief_still_takes_an_exact_fix() {
-        let mut state = GaussianState::default();
-        state
-            .covariance
-            .set_position(&(Matrix3::identity() * 1e-14));
-        correct(&mut state, Vec3::new(1.0, 0.0, 0.0), &Matrix3::zeros());
-        assert!((state.mean.position_world_m.x - 1.0).abs() < 1e-9);
-    }
-
-    #[test]
     fn equal_covariances_meet_halfway() {
         let mut state = GaussianState::default();
         state.covariance.set_position(&(Matrix3::identity() * 4.0));

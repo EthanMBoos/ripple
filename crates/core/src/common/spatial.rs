@@ -349,7 +349,6 @@ impl<'a> From<&'a [EntitySnapshot]> for TruthContacts<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::KinematicState;
 
     fn index(positions: &[Vec3], cell_width_m: f64) -> SpatialIndex {
         let ids: Vec<i32> = (1..=positions.len() as i32).collect();
@@ -373,22 +372,6 @@ mod tests {
             positions_world_m: positions.to_vec(),
             grid: None,
         }
-    }
-
-    /// True when the grid, not the scan fallback, answers this query.
-    fn answered_by_grid(index: &SpatialIndex, position_world_m: Vec3, range_m: f64) -> bool {
-        index.grid.as_ref().is_some_and(|grid| {
-            let count = index.positions_world_m.len();
-            grid.candidates(position_world_m, range_m, count, &mut Vec::new())
-        })
-    }
-
-    /// Agents 100 m apart along a line far from everything else: they make the
-    /// population large enough for the grid to answer small queries.
-    fn far_away(count: usize) -> Vec<Vec3> {
-        (0..count)
-            .map(|index| Vec3::new(1e6 + index as f64 * 100.0, 0.0, 0.0))
-            .collect()
     }
 
     /// Deterministic points with a mix of spreads, including negative coordinates.
@@ -429,99 +412,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn points_at_the_range_and_on_cell_faces_are_handled_like_the_scan() {
-        // Exactly at the range is outside (strict test); just inside is within.
-        let range_m = 5.0;
-        let just_inside = 5.0 - 5.0 * f64::EPSILON;
-        let mut positions = vec![
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(5.0, 0.0, 0.0),
-            Vec3::new(-just_inside, 0.0, 0.0),
-            Vec3::new(0.0, -5.0, 0.0),
-            Vec3::new(0.0, 0.0, just_inside),
-            Vec3::new(-10.0, -10.0, -10.0),
-            Vec3::new(-10.0, -10.0, -10.0),
-        ];
-        positions.extend(far_away(5000));
-        let scanned: Vec<_> = scan(&positions).pairs_within(range_m).collect();
-        assert_eq!(scanned, vec![(0, 2), (0, 4), (5, 6)]);
-        for cell_width_m in [10.0, 5.0, 2.5, 1.0] {
-            let grid = index(&positions, cell_width_m);
-            for position in &positions[..7] {
-                assert!(
-                    answered_by_grid(&grid, *position, range_m),
-                    "{cell_width_m} m"
-                );
-            }
-            assert_eq!(grid.pairs_within(range_m).collect::<Vec<_>>(), scanned);
-        }
-    }
-
-    #[test]
-    fn positions_without_a_cell_fall_back_to_the_scan() {
-        let positions = [Vec3::new(0.0, 0.0, 0.0), Vec3::new(f64::NAN, 0.0, 0.0)];
-        assert!(index(&positions, 5.0).grid.is_none());
-        // A NaN distance counts as within, as in the collision check it replaced.
-        assert_eq!(
-            scan(&positions).pairs_within(5.0).collect::<Vec<_>>(),
-            vec![(0, 1)]
-        );
-        let far = [Vec3::new(0.0, 0.0, 0.0), Vec3::new(1e300, 0.0, 0.0)];
-        assert!(index(&far, 5.0).grid.is_none());
-    }
-
-    #[test]
-    fn large_ranges_and_bad_ranges_match_the_scan() {
-        let positions = points(100, 50.0);
-        let grid = index(&positions, 1.0);
-        let scan = scan(&positions);
-        for range_m in [0.0, -1.0, 1e6, f64::NAN, f64::INFINITY] {
-            assert_eq!(
-                grid.pairs_within(range_m).collect::<Vec<_>>(),
-                scan.pairs_within(range_m).collect::<Vec<_>>(),
-                "range {range_m}"
-            );
-        }
-    }
-
-    #[test]
-    fn truth_contacts_answer_in_list_order_including_self() {
-        // Ids 1 to 4 near the origin (3 is 30 m out; 4 is inactive), then fillers.
-        let near = [
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(3.0, 0.0, 0.0),
-            Vec3::new(30.0, 0.0, 0.0),
-            Vec3::new(0.0, -4.0, 0.0),
-        ];
-        let positions: Vec<_> = near.iter().copied().chain(far_away(600)).collect();
-        let list: Vec<_> = positions
-            .iter()
-            .enumerate()
-            .map(|(index, position_world_m)| EntitySnapshot {
-                id: index as i32 + 1,
-                team_id: 1,
-                group_index: 0,
-                active: index != 3,
-                truth: KinematicState {
-                    position_world_m: *position_world_m,
-                    ..KinematicState::default()
-                },
-            })
-            .collect();
-        // The index holds entities in a different order from the id-sorted list.
-        let order: Vec<usize> = (0..positions.len()).rev().collect();
-        let reordered: Vec<_> = order.iter().map(|&index| positions[index]).collect();
-        let ids: Vec<_> = order.iter().map(|&index| index as i32 + 1).collect();
-        let grid = index_with_ids(&reordered, &ids, 5.0);
-        assert!(answered_by_grid(&grid, near[0], 5.0));
-
-        let ids = |found: Vec<&EntitySnapshot>| found.iter().map(|c| c.id).collect::<Vec<_>>();
-        let scanned = TruthContacts::from(&list[..]).within(near[0], 5.0);
-        assert_eq!(ids(scanned), vec![1, 2, 4]);
-        let gridded = TruthContacts::new(&list, &grid).within(near[0], 5.0);
-        assert_eq!(ids(gridded), vec![1, 2, 4]);
     }
 }

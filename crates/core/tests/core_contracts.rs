@@ -1,30 +1,12 @@
-//! Simulation-level contracts of the core: time, spawn sampling, and the dt a
-//! rate-limited plugin receives.
+//! Simulation-level contracts the proofs leave to tests, since random draws
+//! are trusted there: spawns are sampled around the configured start, and one
+//! observer's error on a target does not depend on what else it sees.
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 use anyhow::Result;
 use ripple_core::plugin::*;
-use ripple_core::{EventKind, Mission, Params, Simulation, SimulationFrame};
-
-/// (time, dt) of every ClockLog call; only one test uses it.
-static CALLS: Mutex<Vec<(f64, f64)>> = Mutex::new(Vec::new());
-
-/// Records when it runs and the dt it is given; writes nothing.
-struct ClockLog;
-impl Autonomy for ClockLog {
-    type Config = ();
-    fn new(_: &()) -> Self {
-        Self
-    }
-
-    fn step(&mut self, context: &mut AgentContext, _io: &mut PluginIo) -> Result<()> {
-        let time = context.time;
-        CALLS.lock().unwrap().push((time.time_s, time.dt_s));
-        Ok(())
-    }
-}
+use ripple_core::{Mission, Params, Simulation, SimulationFrame};
 
 /// Keeps the state it starts with.
 struct Still;
@@ -45,7 +27,6 @@ fn run(name: &str, yaml: &str) -> Result<(Vec<SimulationFrame>, Simulation)> {
     let path = std::env::temp_dir().join(format!("ripple-{name}-{}.yaml", std::process::id()));
     std::fs::write(&path, yaml)?;
     let mut registry = PluginRegistry::with_builtins();
-    registry.register_autonomy::<ClockLog>("ClockLog")?;
     registry.register_motion::<Still>("Still")?;
     let mission = Mission::load(&path, &root, &Params::new());
     std::fs::remove_file(&path)?;
@@ -55,101 +36,6 @@ fn run(name: &str, yaml: &str) -> Result<(Vec<SimulationFrame>, Simulation)> {
         frames.push(frame);
     }
     Ok((frames, simulation))
-}
-
-#[test]
-fn time_is_the_step_count_times_dt_and_every_frame_time_is_unique() -> Result<()> {
-    let (frames, simulation) = run(
-        "time",
-        "format_version: 1
-name: time
-run:
-  end_s: 3
-  dt_s: 0.1
-entities:
-  still:
-    team: 1
-    motion_model:
-      Still:
-",
-    )?;
-    // A frame per step, at the time of the state it holds, then the terminal
-    // frame after the last step, at the end time.
-    assert_eq!(frames.len(), 31);
-    for (step, frame) in frames.iter().enumerate() {
-        assert_eq!(frame.time_s, step as f64 * 0.1, "frame {step}");
-    }
-    let end_s = frames.last().unwrap().time_s;
-    assert!((end_s - 3.0).abs() < 1e-12);
-    assert_eq!(simulation.time_s(), end_s);
-    let at_end: Vec<_> = simulation
-        .events()
-        .iter()
-        .filter(|event| event.kind == EventKind::EntityPresentAtEnd)
-        .collect();
-    assert_eq!(at_end.len(), 1);
-    assert_eq!(at_end[0].time_s, end_s);
-    Ok(())
-}
-
-#[test]
-fn a_rate_limited_plugin_runs_once_per_period_and_receives_the_time_since_it_last_ran() -> Result<()>
-{
-    run(
-        "rate",
-        "format_version: 1
-name: rate
-run:
-  end_s: 1
-  dt_s: 0.1
-entities:
-  still:
-    team: 1
-    autonomy:
-      ClockLog:
-        loop_rate_hz: 5
-    motion_model:
-      Still:
-",
-    )?;
-    let calls = CALLS.lock().unwrap().clone();
-    // 5 Hz in a 10 Hz simulation: every other tick from the first, each run
-    // 0.2 s after the last (the first run has no earlier one: it gets the tick).
-    let expected = [(0.0, 0.1), (0.2, 0.2), (0.4, 0.2), (0.6, 0.2), (0.8, 0.2)];
-    assert_eq!(calls.len(), expected.len(), "{calls:?}");
-    for ((time_s, dt_s), (expected_time_s, expected_dt_s)) in calls.iter().zip(expected) {
-        assert!((time_s - expected_time_s).abs() < 1e-12, "{calls:?}");
-        assert!((dt_s - expected_dt_s).abs() < 1e-12, "{calls:?}");
-    }
-    Ok(())
-}
-
-#[test]
-fn a_spawn_rate_equal_to_the_tick_rate_spawns_every_tick() -> Result<()> {
-    let (frames, _) = run(
-        "spawn-rate",
-        "format_version: 1
-name: spawn rate
-run:
-  end_s: 20.05
-  dt_s: 0.1
-entities:
-  still:
-    team: 1
-    count: 200
-    spawn:
-      rate_hz: 10
-      batch_size: 1
-    motion_model:
-      Still:
-",
-    )?;
-    // One more entity in every frame: the frame at step k holds k + 1. (A due
-    // time t + 0.1 can land just after the next tick, k * 0.1.)
-    for (step, frame) in frames.iter().enumerate().take(200) {
-        assert_eq!(frame.entities.len(), step + 1, "frame {step}");
-    }
-    Ok(())
 }
 
 #[test]

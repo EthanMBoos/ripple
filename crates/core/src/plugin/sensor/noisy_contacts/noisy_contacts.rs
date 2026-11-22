@@ -82,7 +82,7 @@ mod tests {
     use super::super::noisy_state::StateNoise;
     use super::NoisyContacts;
     use crate::math::{KinematicState, Vec3};
-    use crate::plugin::{PluginParams, PluginRandom, Sensor};
+    use crate::plugin::{PluginRandom, Sensor};
 
     fn sensor(stddev: f64) -> NoisyContacts {
         NoisyContacts::new(&StateNoise {
@@ -109,39 +109,5 @@ mod tests {
         assert_eq!(sample.mean.angular_velocity_world_radps, Vec3::repeat(7.0));
         assert_eq!(sample.covariance, crate::StateCovariance::zero());
         Ok(())
-    }
-
-    #[test]
-    fn each_error_is_the_number_keyed_by_contact_quantity_and_axis() -> anyhow::Result<()> {
-        let random = PluginRandom::new(123, 1, "NoisyContacts:0").at_tick(4);
-        let sample = sensor(0.5).measure(&KinematicState::default(), &random, 7)?;
-        for axis in 0..3 {
-            let key = |quantity| [7, quantity, axis as u64];
-            assert_eq!(
-                sample.mean.position_world_m[axis],
-                random.normal(&key(0), 2.0, 0.5)?
-            );
-            assert_eq!(
-                sample.mean.velocity_world_mps[axis],
-                random.normal(&key(1), -1.0, 0.5)?
-            );
-        }
-        // The reading reports the variance of the noise it added.
-        assert_eq!(sample.covariance.position()[(1, 1)], 0.25);
-        assert_eq!(sample.covariance.velocity()[(2, 2)], 0.25);
-        // Another contact, another number.
-        let other = sensor(0.5).measure(&KinematicState::default(), &random, 8)?;
-        assert_ne!(other.mean.position_world_m, sample.mean.position_world_m);
-        Ok(())
-    }
-
-    #[test]
-    fn invalid_noise_parameters_are_rejected() {
-        for params in ["position_stddev_m: [0, -1, 0]", "vel_noise_0: [0, 5]"] {
-            assert!(
-                NoisyContacts::configure(&PluginParams::yaml(params)).is_err(),
-                "{params}"
-            );
-        }
     }
 }

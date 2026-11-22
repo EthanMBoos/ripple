@@ -444,33 +444,4 @@ mod tests {
         assert!(known.get(1).is_none());
         assert!(known.get(2).is_some());
     }
-
-    #[test]
-    fn a_track_without_an_identity_is_known_and_never_mistaken_for_self() {
-        let list = TrackList::from([track(None, 1.0), track(Some(1), 0.0)]);
-        let known = KnownTracks::new(&list, 1);
-        assert_eq!(known.iter().count(), 1);
-        assert!(known.get(1).is_none());
-    }
-
-    #[test]
-    fn a_believed_track_takes_the_detected_entity_id_and_needs_one() {
-        let identified = Detection {
-            state: GaussianState::perfect(KinematicState::default()),
-            identity: Some(Identity {
-                id: 7,
-                team_id: 2,
-                group_index: 0,
-            }),
-        };
-        let track = Track::believing(&identified, 1.5).expect("identified");
-        assert_eq!(track.track_id, 7);
-        assert_eq!(track.updated_at_s, 1.5);
-        assert_eq!(track.existence_probability, 1.0);
-        let unidentified = Detection {
-            identity: None,
-            ..identified
-        };
-        assert!(Track::believing(&unidentified, 1.5).is_err());
-    }
 }

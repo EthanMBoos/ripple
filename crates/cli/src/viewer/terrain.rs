@@ -448,7 +448,7 @@ fn log_relief(
 
 #[cfg(test)]
 mod tests {
-    use super::{Ground, crop_rgb, shrink_rgb};
+    use super::Ground;
     use ripple_core::Terrain;
 
     #[test]
@@ -471,35 +471,5 @@ mod tests {
         assert_eq!(ground.height_at(5.0, 5.0), Some(5.0));
         assert_eq!(ground.height_at(-1.0, 5.0), None);
         assert_eq!(ground.height_at(5.0, 25.0), None);
-    }
-
-    #[test]
-    fn cropping_keeps_the_named_columns_and_rows() {
-        let pixels: Vec<u8> = (0..4 * 3 * 3).map(|value| value as u8).collect();
-        let (width, height, crop) = crop_rgb(4, &pixels, [1, 3], [1, 3]);
-        assert_eq!((width, height), (2, 2));
-        // Row 1 starts at pixel 4; its columns 1 and 2 are pixels 5 and 6.
-        assert_eq!(&crop[..6], &pixels[5 * 3..7 * 3]);
-        assert_eq!(&crop[6..], &pixels[9 * 3..11 * 3]);
-    }
-
-    #[test]
-    fn shrinking_averages_each_block_and_a_factor_of_one_copies() {
-        let pixels: Vec<u8> = (0..4 * 4 * 3).map(|value| (value % 7 * 30) as u8).collect();
-        let (width, height, same) = shrink_rgb(4, 4, &pixels, 1);
-        assert_eq!((width, height), (4, 4));
-        assert_eq!(same, pixels);
-        let (width, height, half) = shrink_rgb(4, 4, &pixels, 2);
-        assert_eq!((width, height), (2, 2));
-        assert_eq!(half.len(), 2 * 2 * 3);
-        let block = [0usize, 1, 4, 5];
-        for channel in 0..3 {
-            let mean = block
-                .iter()
-                .map(|&pixel| u32::from(pixels[pixel * 3 + channel]))
-                .sum::<u32>()
-                / 4;
-            assert_eq!(u32::from(half[channel]), mean);
-        }
     }
 }

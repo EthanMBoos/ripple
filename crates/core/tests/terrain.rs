@@ -120,48 +120,6 @@ fn agents_hit_a_ridge_crossed_between_steps_and_flat_ground_off_the_grid() -> Re
 }
 
 #[test]
-fn flying_onto_the_grid_does_not_mix_the_ground_outside_with_the_edge() -> Result<()> {
-    // Flat ground outside is 0 m; the terrain is 100 m lower. The agent flies
-    // at 1 m from 10 m outside onto the grid, above both.
-    let directory = std::env::temp_dir().join(format!("terrain-edge-{}", std::process::id()));
-    fs::create_dir_all(&directory)?;
-    let bytes: Vec<u8> = [-100.0_f32; 4]
-        .iter()
-        .flat_map(|height| height.to_le_bytes())
-        .collect();
-    fs::write(directory.join("pit.f32"), bytes)?;
-    let terrain = directory.join("pit.terrain.yaml");
-    fs::write(
-        &terrain,
-        "format_version: 1\nsource: test pit\n\
-         origin: {latitude_deg: 0, longitude_deg: 0, altitude_m: 0}\n\
-         west_m: 0\nnorth_m: 10\ncell_m: 10\ncolumns: 2\nrows: 2\n\
-         heights: pit.f32\nno_data: -9999\n",
-    )?;
-    let scenario = ScenarioConfig {
-        run: RunConfig {
-            dt_s: 1.0,
-            end_s: 2.0,
-            ..RunConfig::default()
-        },
-        terrain: Some(terrain),
-        interactions: vec![PluginConfig::new("TerrainCollision")],
-        entities: vec![agent(1, Vec3::new(-10.0, 5.0, 1.0), [10.0, 0.0, 0.0])?],
-        ..ScenarioConfig::default()
-    };
-    let mut simulation = Simulation::new(scenario, Arc::new(PluginRegistry::with_builtins()))?;
-    while simulation.step()?.is_some() {}
-    fs::remove_dir_all(&directory)?;
-    assert!(
-        simulation
-            .events()
-            .iter()
-            .all(|event| event.kind != EventKind::GroundCollision)
-    );
-    Ok(())
-}
-
-#[test]
 fn fixed_wing_flies_a_terrain_mission() -> Result<()> {
     let terrain = ridge("terrain-fixed-wing", false)?;
     let scenario = || -> Result<ScenarioConfig> {
@@ -201,39 +159,5 @@ fn fixed_wing_flies_a_terrain_mission() -> Result<()> {
     let mut simulation = Simulation::new(scenario()?, Arc::new(PluginRegistry::with_builtins()))?;
     while simulation.step()?.is_some() {}
     fs::remove_dir_all(terrain.parent().unwrap())?;
-    Ok(())
-}
-
-#[test]
-fn terrain_collision_needs_complete_terrain() -> Result<()> {
-    let terrain = ridge("terrain-hole", true)?;
-    let scenario = ScenarioConfig {
-        terrain: Some(terrain.clone()),
-        interactions: vec![PluginConfig::new("TerrainCollision")],
-        entities: vec![agent(1, Vec3::new(0.0, 5.0, 10.0), [0.0, 0.0, 0.0])?],
-        ..ScenarioConfig::default()
-    };
-    let error = Simulation::new(scenario, Arc::new(PluginRegistry::with_builtins()))
-        .err()
-        .expect("terrain with a hole");
-    fs::remove_dir_all(terrain.parent().unwrap())?;
-    assert!(
-        format!("{error:#}").contains("2 samples have no height"),
-        "{error:#}"
-    );
-    Ok(())
-}
-
-#[test]
-fn terrain_collision_needs_a_terrain() -> Result<()> {
-    let scenario = ScenarioConfig {
-        interactions: vec![PluginConfig::new("TerrainCollision")],
-        entities: vec![agent(1, Vec3::new(0.0, 0.0, 10.0), [0.0, 0.0, 0.0])?],
-        ..ScenarioConfig::default()
-    };
-    let error = Simulation::new(scenario, Arc::new(PluginRegistry::with_builtins()))
-        .err()
-        .expect("no terrain");
-    assert!(format!("{error:#}").contains("needs the mission to name a terrain"));
     Ok(())
 }

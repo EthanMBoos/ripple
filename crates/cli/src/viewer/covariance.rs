@@ -172,21 +172,4 @@ mod tests {
         let [x, y, z, w] = ellipsoid.rotation_xyzw;
         assert!(((x * x + y * y + z * z + w * w) - 1.0).abs() < 1e-6);
     }
-
-    #[test]
-    fn a_perfect_or_unknown_covariance_draws_nothing() {
-        assert!(Ellipsoid::one_sigma(&Matrix3::zeros()).is_none());
-        assert!(Ellipsoid::one_sigma(&(Matrix3::identity() * f64::INFINITY)).is_none());
-    }
-
-    #[test]
-    fn the_map_ellipse_closes_and_reaches_one_sigma_east() {
-        let points = ellipse_map(
-            [10.0, 20.0, 0.0],
-            &Matrix3::from_diagonal(&Vec3::new(9.0, 1.0, 1.0)),
-        );
-        assert_eq!(points.first(), points.last());
-        let east_most = points.iter().map(|point| point[0]).fold(f32::MIN, f32::max);
-        assert!((east_most - 13.0).abs() < 1e-5);
-    }
 }

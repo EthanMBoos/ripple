@@ -8,7 +8,9 @@ the claim out. Plain `cargo build`, `cargo test`, `cargo clippy`, and
 `cargo fmt` never see the proofs: Verus erases them, and the binary is
 unchanged. This chapter says what is proved, how to check it, and how to
 read and write a proved file. The contracts themselves are the exact
-statements; nothing here restates them.
+statements; nothing here restates them, and neither do the tests: the tests
+that once restated proved contracts were removed, so the proofs are the one
+statement of the engine's structure.
 
 ## What is proved
 

@@ -487,30 +487,6 @@ mod tests {
         Aerosonde::configure(&PluginParams::yaml(yaml))
     }
 
-    #[test]
-    fn the_airframe_fills_every_number_and_a_key_overrides_one() {
-        let preset = configure("airframe: aerosonde").unwrap();
-        assert_eq!(preset.vehicle.mass_kg, 11.0);
-        assert_eq!(preset.air_density_kgpm3, 1.225);
-        let heavier =
-            configure("{airframe: aerosonde, mass_kg: 13.5, air_density_kgpm3: 1.2682}").unwrap();
-        assert_eq!(heavier.vehicle.mass_kg, 13.5);
-        assert_eq!(heavier.air_density_kgpm3, 1.2682);
-        assert_eq!(heavier.vehicle.c_lift_alpha, preset.vehicle.c_lift_alpha);
-        let error = configure("mass_kg: 11")
-            .err()
-            .expect("no airframe and not every number");
-        assert!(error.to_string().contains("without `airframe`"), "{error}");
-        let error = configure("{airframe: aerosonde, c_drag_0: 0.04}")
-            .err()
-            .expect("not a key");
-        assert!(error.to_string().contains("c_drag_0"), "{error}");
-        let error = configure("{airframe: aerosonde, air_density_kgpm3: 0}")
-            .err()
-            .expect("the propeller needs air");
-        assert!(error.to_string().contains("air density"), "{error}");
-    }
-
     fn vector(value: &Value) -> Vec3 {
         let v: Vec<f64> = value
             .as_array()

@@ -433,7 +433,7 @@ mod tests {
     use super::*;
     use crate::plugin::{
         Network, PluginParams,
-        network::{GlobalNetwork, LocalNetwork},
+        network::GlobalNetwork,
     };
 
     struct TestMailboxes {
@@ -512,83 +512,6 @@ mod tests {
     }
 
     #[test]
-    fn local_network_is_same_entity_and_global_network_is_not() -> Result<()> {
-        let params = PluginParams::yaml("{}");
-        let mut local = LocalNetwork::new(&LocalNetwork::configure(&params)?);
-        let mut global = GlobalNetwork::new(&GlobalNetwork::configure(&params)?);
-        let mut mailboxes = TestMailboxes::new()?;
-        mailboxes.sender.publish("test", "sample", 42_i32)?;
-        mailboxes.phase(0.0, |context| Network::step(&mut local, context))?;
-        assert_eq!(
-            *mailboxes.same_entity.receive::<i32>("test", "sample")?[0].value,
-            42
-        );
-        assert!(
-            mailboxes
-                .other_entity
-                .receive::<i32>("test", "sample")?
-                .is_empty()
-        );
-        mailboxes.sender.publish("test", "sample", 17_i32)?;
-        mailboxes.phase(0.1, |context| Network::step(&mut global, context))?;
-        let same_entity = mailboxes.same_entity.receive::<i32>("test", "sample")?;
-        let other_entity = mailboxes.other_entity.receive::<i32>("test", "sample")?;
-        assert_eq!(*same_entity[0].value, 17);
-        assert_eq!(*other_entity[0].value, 17);
-        assert!(
-            mailboxes
-                .same_entity
-                .receive::<i32>("test", "sample")?
-                .is_empty()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn local_network_delivers_nothing_a_world_plugin_publishes() -> Result<()> {
-        // The network's own mailbox has no entity, like every world plugin.
-        let params = PluginParams::yaml("{}");
-        let mut local = LocalNetwork::new(&LocalNetwork::configure(&params)?);
-        let mut global = GlobalNetwork::new(&GlobalNetwork::configure(&params)?);
-        let mut mailboxes = TestMailboxes::new()?;
-        mailboxes.phase(0.0, |context| {
-            context.messages().publish("test", "sample", 7_i32)?;
-            Network::step(&mut local, context)
-        })?;
-        assert!(
-            mailboxes
-                .same_entity
-                .receive::<i32>("test", "sample")?
-                .is_empty()
-        );
-        assert!(
-            mailboxes
-                .other_entity
-                .receive::<i32>("test", "sample")?
-                .is_empty()
-        );
-        mailboxes.phase(0.1, |context| {
-            context.messages().publish("test", "sample", 7_i32)?;
-            Network::step(&mut global, context)
-        })?;
-        assert_eq!(
-            mailboxes
-                .same_entity
-                .receive::<i32>("test", "sample")?
-                .len(),
-            1
-        );
-        assert_eq!(
-            mailboxes
-                .other_entity
-                .receive::<i32>("test", "sample")?
-                .len(),
-            1
-        );
-        Ok(())
-    }
-
-    #[test]
     fn global_network_delay_arrives_at_the_first_tick_at_or_after_it() -> Result<()> {
         let params = PluginParams::yaml("delay_s: 0.25");
         let mut global = GlobalNetwork::new(&GlobalNetwork::configure(&params)?);
@@ -608,104 +531,6 @@ mod tests {
         assert_eq!(received.len(), 1);
         assert_eq!(received[0].sent_at_s, 0.0);
         assert_eq!(received[0].delivered_at_s, 0.3);
-        Ok(())
-    }
-
-    #[test]
-    fn delayed_messages_arrive_during_silent_publisher_phases() -> Result<()> {
-        let mut mailboxes = TestMailboxes::new()?;
-        mailboxes.sender.publish("test", "sample", 3_i32)?;
-        mailboxes.phase(0.0, |context| {
-            context.route(|_, _| Ok(Delivery::After { delay_s: 0.2 }))
-        })?;
-        assert!(
-            mailboxes
-                .same_entity
-                .receive::<i32>("test", "sample")?
-                .is_empty()
-        );
-        mailboxes.phase(0.1, |context| context.route(|_, _| Ok(Delivery::Drop)))?;
-        assert!(
-            mailboxes
-                .same_entity
-                .receive::<i32>("test", "sample")?
-                .is_empty()
-        );
-        mailboxes.phase(0.2, |context| context.route(|_, _| Ok(Delivery::Drop)))?;
-        let received = mailboxes.same_entity.receive::<i32>("test", "sample")?;
-        assert_eq!(received.len(), 1);
-        assert_eq!(received[0].sent_at_s, 0.0);
-        assert_eq!(received[0].delivered_at_s, 0.2);
-        assert_eq!(*received[0].value, 3);
-        Ok(())
-    }
-
-    #[test]
-    fn wrong_message_types_and_invalid_delays_are_errors() -> Result<()> {
-        let mut mailboxes = TestMailboxes::new()?;
-        assert!(
-            mailboxes
-                .same_entity
-                .subscribe::<String>("test", "sample")
-                .is_err()
-        );
-        mailboxes.sender.publish("test", "sample", "wrong type")?;
-        assert!(
-            mailboxes
-                .phase(0.0, |context| context
-                    .route(|_, _| Ok(Delivery::After { delay_s: 0.0 })))
-                .is_err()
-        );
-        for delay_s in [-1.0, f64::NAN, f64::INFINITY] {
-            let mut mailboxes = TestMailboxes::new()?;
-            mailboxes.sender.publish("test", "sample", 1_i32)?;
-            assert!(
-                mailboxes
-                    .phase(0.0, |context| context
-                        .route(|_, _| Ok(Delivery::After { delay_s })))
-                    .is_err()
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn network_plugins_can_publish_and_receive_messages() -> Result<()> {
-        let mut mailboxes = TestMailboxes::new()?;
-        mailboxes.phase(0.0, |context| {
-            context
-                .messages()
-                .subscribe::<i32>("test", "network_status")?;
-            context
-                .messages()
-                .publish("test", "network_status", 9_i32)?;
-            context.route(|_, _| Ok(Delivery::After { delay_s: 0.0 }))?;
-            assert_eq!(
-                *context
-                    .messages()
-                    .receive::<i32>("test", "network_status")?[0]
-                    .value,
-                9
-            );
-            Ok(())
-        })?;
-        Ok(())
-    }
-
-    #[test]
-    fn missing_network_and_repeated_routing_are_errors() -> Result<()> {
-        let mut messages = Messages::default();
-        messages.subscribe::<i32>("missing", "topic")?;
-        assert!(messages.validate_networks(&["GlobalNetwork"]).is_err());
-        let mut mailboxes = TestMailboxes::new()?;
-        assert!(
-            mailboxes
-                .phase(0.0, |context| {
-                    context.route(|_, _| Ok(Delivery::Drop))?;
-                    context.route(|_, _| Ok(Delivery::Drop))
-                })
-                .is_err()
-        );
         Ok(())
     }
 
@@ -738,20 +563,6 @@ mod tests {
                 .is_empty()
         );
         Ok(())
-    }
-
-    #[test]
-    fn a_network_plugin_keeps_its_mailbox_after_a_failed_route() -> Result<()> {
-        let mut mailboxes = TestMailboxes::new()?;
-        mailboxes.sender.publish("test", "sample", 1_i32)?;
-        mailboxes.phase(0.0, |context| {
-            assert!(
-                context
-                    .route(|_, _| Ok(Delivery::After { delay_s: -1.0 }))
-                    .is_err()
-            );
-            context.messages().publish("test", "status", 1_i32)
-        })
     }
 }
 

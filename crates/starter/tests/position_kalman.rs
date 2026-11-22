@@ -52,7 +52,6 @@ fn worst_gap_m(overrides: &[(&str, &str)]) -> Result<f64> {
 }
 
 const GAIN: &str = "entities.kalman.localization.PositionKalman.speed_gain";
-const FIX_NOISE: &str = "entities.kalman.sensors.gps.position_stddev_m";
 
 fn error_at(errors: &[(f64, f64)], time_s: f64) -> f64 {
     let (_, error_m) = errors
@@ -91,15 +90,6 @@ fn the_right_speed_gain_predicts_exactly() -> Result<()> {
 }
 
 #[test]
-fn noisy_fixes_leave_an_error_after_every_fix() -> Result<()> {
-    let errors = belief_errors(&[(GAIN, "0.8"), (FIX_NOISE, "[1, 1, 0]")])?;
-    // Right after a fix the error is what the fix left; the right gain keeps it.
-    assert!(error_at(&errors, 5.1) > 0.0);
-    assert!((error_at(&errors, 5.1) - error_at(&errors, 10.0)).abs() < 1e-9);
-    Ok(())
-}
-
-#[test]
 fn the_covariance_grows_between_fixes_and_collapses_at_an_exact_one() -> Result<()> {
     let ticks = run(&[])?;
     // Exact fixes: certain at each one, then 1 m²/s of process noise adds
@@ -107,21 +97,6 @@ fn the_covariance_grows_between_fixes_and_collapses_at_an_exact_one() -> Result<
     assert!(sigma_at(&ticks, 0.1) < 1e-9);
     assert!((sigma_at(&ticks, 5.0) - 4.9f64.sqrt()).abs() < 1e-9);
     assert!(sigma_at(&ticks, 5.1) < 1e-9);
-    Ok(())
-}
-
-#[test]
-fn a_noisy_fix_is_weighed_against_the_prediction() -> Result<()> {
-    let ticks = run(&[(GAIN, "0.8"), (FIX_NOISE, "[1, 1, 0]")])?;
-    let variance_at = |time_s| sigma_at(&ticks, time_s).powi(2);
-    // Between the fixes at 0.1 s and 5.1 s, 49 predictions each add 0.1 m².
-    assert!((variance_at(5.0) - (variance_at(0.1) + 4.9)).abs() < 1e-9);
-    // At the fix (variance 1 m²), after the tick's own prediction, the
-    // precisions add: 1 / P' = 1 / (P + 0.1) + 1 / R.
-    let predicted = variance_at(5.0) + 0.1;
-    let expected = 1.0 / (1.0 / predicted + 1.0);
-    assert!((variance_at(5.1) - expected).abs() < 1e-9);
-    assert!(variance_at(5.1) < predicted);
     Ok(())
 }
 

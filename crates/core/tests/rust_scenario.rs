@@ -108,49 +108,6 @@ fn rust_and_yaml_setups_match_with_scheduled_spawns() -> Result<()> {
 }
 
 #[test]
-fn rust_inputs_receive_shared_validation_before_execution() -> Result<()> {
-    let registry = Arc::new(PluginRegistry::with_builtins());
-    let mut invalid = Vec::new();
-    let mut config = scenario()?;
-    config.entities[0].position_m.x = f64::NAN;
-    invalid.push(config);
-    let mut config = scenario()?;
-    config.entities[0].spawn.as_mut().unwrap().batch_size = 0;
-    invalid.push(config);
-    let mut config = scenario()?;
-    config.entities[0].position_stddev_m.x = -1.0;
-    invalid.push(config);
-    let mut config = scenario()?;
-    config.entities[0].motion_model = PluginConfig::new("WaypointFollower");
-    invalid.push(config);
-    let mut config = scenario()?;
-    config.entities[0].motion_model = EntityGroupConfig::default().motion_model;
-    invalid.push(config);
-    let mut config = scenario()?;
-    config.entities[0].autonomy[0] =
-        PluginConfig::new("WaypointFollower").with_params(serde_json::json!({"speeed": 5}))?;
-    invalid.push(config);
-    for config in invalid {
-        assert!(Simulation::new(config, Arc::clone(&registry)).is_err());
-    }
-    Ok(())
-}
-
-#[test]
-fn typed_parameter_values_reject_nonfinite_numbers_before_conversion() {
-    for speed in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(
-            PluginConfig::new("WaypointFollower")
-                .with_params(WaypointParams {
-                    waypoints_m: vec![[0.0; 3]],
-                    speed_mps: speed,
-                })
-                .is_err()
-        );
-    }
-}
-
-#[test]
 fn thousands_of_agents_spawned_together_reach_metrics() -> Result<()> {
     // Every entity publishes EntityGenerated in the first tick. This used to
     // overflow the engine publisher and metrics subscriber queues at 1,500.
@@ -181,50 +138,5 @@ fn thousands_of_agents_spawned_together_reach_metrics() -> Result<()> {
     let team = &simulation.metric_reports()[0].1.teams[&1];
     assert_eq!(team.score, 0.0);
     assert_eq!(team.values["entity_count"], 5000.0);
-    Ok(())
-}
-
-#[derive(Serialize)]
-struct VelocityParams {
-    velocity_mps: [f64; 3],
-}
-
-#[test]
-fn thousands_of_agents_removed_together_reach_metrics() -> Result<()> {
-    // GroundCollision publishes one event per entity in the same step. This used
-    // to overflow its 1,024-message publisher limit at 1,500 agents.
-    let config = ScenarioConfig {
-        run: RunConfig {
-            end_s: 2.0,
-            ..RunConfig::default()
-        },
-        networks: vec![
-            PluginConfig::new("GlobalNetwork"),
-            PluginConfig::new("LocalNetwork"),
-        ],
-        interactions: vec![PluginConfig::new("GroundCollision")],
-        metrics: vec![PluginConfig::new("SimpleCollisionMetrics")],
-        entities: vec![EntityGroupConfig {
-            label: "falling".into(),
-            team: 1,
-            count: 1500,
-            position_m: Vec3::new(0.0, 0.0, 5.0),
-            autonomy: vec![
-                PluginConfig::new("ConstantVelocity").with_params(VelocityParams {
-                    velocity_mps: [0.0, 0.0, -10.0],
-                })?,
-            ],
-            motion_model: PluginConfig::new("SingleIntegrator"),
-            ..EntityGroupConfig::default()
-        }],
-        ..ScenarioConfig::default()
-    };
-    let mut simulation = Simulation::new(config, Arc::new(PluginRegistry::with_builtins()))?;
-    while simulation.step()?.is_some() {}
-    assert!(simulation.entities().is_empty());
-    assert_eq!(
-        simulation.metric_reports()[0].1.teams[&1].values["ground_collisions"],
-        1500.0
-    );
     Ok(())
 }

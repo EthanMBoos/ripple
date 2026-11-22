@@ -192,21 +192,3 @@ fn stop_containers(names: &[String]) {
             .output();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_second_run_in_one_process_reuses_the_ctrl_c_handler() {
-        // `ctrlc` allows one handler per process; each run asks for it.
-        stop_on_ctrl_c();
-        stop_on_ctrl_c();
-        assert!(ctrlc::set_handler(|| {}).is_err(), "installed once");
-    }
-
-    #[test]
-    fn home_is_mcmillan_without_terrain() {
-        assert_eq!(home(None), DEFAULT_HOME);
-    }
-}

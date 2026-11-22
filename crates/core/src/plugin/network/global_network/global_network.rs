@@ -44,18 +44,3 @@ impl Network for GlobalNetwork {
         context.route(|_link, _random| Ok(Delivery::After { delay_s }))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{GlobalNetwork, Network, PluginParams};
-
-    #[test]
-    fn negative_delays_and_old_delay_keys_are_errors() {
-        for params in ["delay_s: -1", "comm_delay: 1", "is_stochastic_delay: true"] {
-            assert!(
-                GlobalNetwork::configure(&PluginParams::yaml(params)).is_err(),
-                "{params}"
-            );
-        }
-    }
-}

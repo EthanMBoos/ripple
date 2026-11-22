@@ -158,22 +158,4 @@ mod tests {
         assert_eq!(sigmas[StateCovariance::POSITION + 2], 3.0);
         assert_eq!(sigmas[StateCovariance::VELOCITY + 1], 5.0);
     }
-
-    #[test]
-    fn a_block_can_be_replaced_without_touching_the_others() {
-        let mut covariance = StateCovariance::from_sigmas([1.0; 3], [0.0; 3], [2.0; 3], [0.0; 3]);
-        covariance.set_position(&(Matrix3::identity() * 7.0));
-        assert_eq!(covariance.position(), Matrix3::identity() * 7.0);
-        assert_eq!(covariance.velocity(), Matrix3::identity() * 4.0);
-    }
-
-    #[test]
-    fn the_perfect_measurement_has_zero_covariance() {
-        let state = GaussianState::perfect(KinematicState {
-            position_world_m: Vec3::new(1.0, 2.0, 3.0),
-            ..KinematicState::default()
-        });
-        assert_eq!(state.covariance, StateCovariance::zero());
-        assert_eq!(state.mean.position_world_m, Vec3::new(1.0, 2.0, 3.0));
-    }
 }

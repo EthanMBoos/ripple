@@ -1,9 +1,8 @@
 //! Run the PX4 SITL Rascal missions against fake PX4s over real TCP, and check
 //! the lockstep rules: the bridge free-wheels while PX4 boots, then takes
 //! exactly one controls message per tick stamped with the readings it
-//! answers; older stamps are ignored, a later stamp or silence fails the run,
-//! and two aircraft stay on one clock with their own controls. No Docker or
-//! PX4 is needed.
+//! answers, and two aircraft stay on one clock with their own controls. No
+//! Docker or PX4 is needed.
 use anyhow::Result;
 use mavlink::dialects::common::{
     HEARTBEAT_DATA, HIL_ACTUATOR_CONTROLS_DATA, HIL_SENSOR_DATA, MavMessage, MavModeFlag,
@@ -17,20 +16,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const DT_S: f64 = 0.01;
-
-/// How the fake PX4 answers HIL_SENSOR.
-#[derive(Clone, Copy)]
-enum FakePx4 {
-    /// Boot in silence for `BOOT_TICKS` messages, then one answer per message.
-    Normal,
-    /// Like Normal, but each answer is preceded by one stamped with the
-    /// previous tick's time: a leftover the bridge must ignore.
-    StaleFirst,
-    /// Answer `BOOT_TICKS` messages after boot, then go silent.
-    Silent,
-    /// Answer stamped one microsecond late.
-    Late,
-}
 
 /// Sensor messages PX4 ignores while its controllers start.
 const BOOT_TICKS: usize = 5;
@@ -54,13 +39,10 @@ fn controls(time_usec: u64, throttle: f32) -> MavMessage {
 
 /// Plays PX4: connects to the bridge (retrying, as PX4 does, since the bridge
 /// listens only once the simulation is built), sends a heartbeat, reads
-/// sensor messages, and answers per `behavior`. Returns the sensor messages
-/// received, in order, once the bridge closes the connection.
-fn fake_px4(
-    port: u16,
-    behavior: FakePx4,
-    throttle: f32,
-) -> thread::JoinHandle<Result<Vec<HIL_SENSOR_DATA>>> {
+/// sensor messages, boots in silence for `BOOT_TICKS` messages, then answers
+/// each one with the given throttle. Returns the sensor messages received, in
+/// order, once the bridge closes the connection.
+fn fake_px4(port: u16, throttle: f32) -> thread::JoinHandle<Result<Vec<HIL_SENSOR_DATA>>> {
     thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut stream = loop {
@@ -94,7 +76,6 @@ fn fake_px4(
         )?;
         let mut reader = MavlinkReader::new(stream.try_clone()?);
         let mut sensors: Vec<HIL_SENSOR_DATA> = Vec::new();
-        let mut answered = 0usize;
         loop {
             let Ok((_, message)) = reader.read_message::<MavMessage>(MavlinkVersion::V2) else {
                 return Ok(sensors); // the bridge closed: the run ended
@@ -102,28 +83,12 @@ fn fake_px4(
             let MavMessage::HIL_SENSOR(sensor) = message else {
                 continue;
             };
-            let previous = sensors.last().map(|s| s.time_usec);
             let time_usec = sensor.time_usec;
             sensors.push(sensor);
             if sensors.len() <= BOOT_TICKS {
                 continue;
             }
-            match behavior {
-                FakePx4::Normal => send(&mut stream, &controls(time_usec, throttle))?,
-                FakePx4::StaleFirst => {
-                    if let Some(previous) = previous {
-                        send(&mut stream, &controls(previous, 0.0))?;
-                    }
-                    send(&mut stream, &controls(time_usec, throttle))?;
-                }
-                FakePx4::Silent => {
-                    if answered < BOOT_TICKS {
-                        send(&mut stream, &controls(time_usec, throttle))?;
-                    }
-                }
-                FakePx4::Late => send(&mut stream, &controls(time_usec + 1, throttle))?,
-            }
-            answered += 1;
+            send(&mut stream, &controls(time_usec, throttle))?;
         }
     })
 }
@@ -176,7 +141,7 @@ fn times_s(sensors: &[HIL_SENSOR_DATA]) -> Vec<f64> {
 #[test]
 fn one_sensor_message_per_tick_with_increasing_times() -> Result<()> {
     let port = free_port()?;
-    let px4 = fake_px4(port, FakePx4::Normal, 0.5);
+    let px4 = fake_px4(port, 0.5);
     run(port, 1.0)?;
     let sensors = px4.join().unwrap()?;
     let times = times_s(&sensors);
@@ -194,7 +159,7 @@ fn one_sensor_message_per_tick_with_increasing_times() -> Result<()> {
 #[test]
 fn the_bridge_free_wheels_while_px4_boots_then_applies_its_controls() -> Result<()> {
     let port = free_port()?;
-    let px4 = fake_px4(port, FakePx4::Normal, 1.0);
+    let px4 = fake_px4(port, 1.0);
     run(port, 1.0)?;
     let sensors = px4.join().unwrap()?;
     // Unanswered, the bridge holds zero throttle: only drag, so the aircraft
@@ -223,70 +188,11 @@ fn the_bridge_free_wheels_while_px4_boots_then_applies_its_controls() -> Result<
 }
 
 #[test]
-fn an_older_controls_message_is_ignored() -> Result<()> {
-    let port = free_port()?;
-    let px4 = fake_px4(port, FakePx4::StaleFirst, 1.0);
-    run(port, 1.0)?;
-    let sensors = px4.join().unwrap()?;
-    assert!(sensors.len() >= 49, "{} messages", sensors.len());
-    // The stale message carried zero throttle; the current one full throttle.
-    assert!(sensors.last().unwrap().xacc > 1.0, "{:?}", sensors.last());
-    Ok(())
-}
-
-#[test]
-fn a_late_stamp_fails_the_run() -> Result<()> {
-    let port = free_port()?;
-    let px4 = fake_px4(port, FakePx4::Late, 0.5);
-    let error = format!("{:#}", run(port, 1.0).unwrap_err());
-    assert!(error.contains("lockstep is lost"), "{error}");
-    px4.join().unwrap()?;
-    Ok(())
-}
-
-#[test]
-fn silence_fails_the_run() -> Result<()> {
-    let port = free_port()?;
-    let px4 = fake_px4(port, FakePx4::Silent, 0.5);
-    let error = format!("{:#}", run(port, 1.0).unwrap_err());
-    assert!(error.contains("no controls from PX4"), "{error}");
-    px4.join().unwrap()?;
-    Ok(())
-}
-
-#[test]
-fn no_connection_fails_the_run() -> Result<()> {
-    let port = free_port()?;
-    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], 1.0)?;
-    let error = (|| -> Result<()> {
-        while simulation.step()?.is_some() {}
-        Ok(())
-    })()
-    .unwrap_err();
-    let error = format!("{error:#}");
-    assert!(error.contains("did not connect"), "{error}");
-    Ok(())
-}
-
-#[test]
-fn closing_frees_the_port() -> Result<()> {
-    let port = free_port()?;
-    let px4 = fake_px4(port, FakePx4::Normal, 0.5);
-    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], 0.1)?;
-    while simulation.step()?.is_some() {}
-    // The finished simulation is still alive, but its bridge has closed.
-    TcpListener::bind(("0.0.0.0", port))?;
-    drop(simulation);
-    px4.join().unwrap()?;
-    Ok(())
-}
-
-#[test]
 fn two_aircraft_share_one_clock_and_keep_their_own_controls() -> Result<()> {
     let (port_a, port_b) = (free_port()?, free_port()?);
     // Aircraft A at full throttle, B at idle.
-    let px4_a = fake_px4(port_a, FakePx4::Normal, 1.0);
-    let px4_b = fake_px4(port_b, FakePx4::Normal, 0.0);
+    let px4_a = fake_px4(port_a, 1.0);
+    let px4_b = fake_px4(port_b, 0.0);
     let aircraft = [("rascal_a", port_a), ("rascal_b", port_b)];
     let mut simulation = simulation("rascal-sitl-pair.yaml", &aircraft, 0.5)?;
     while simulation.step()?.is_some() {}

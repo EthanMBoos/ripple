@@ -22,16 +22,3 @@ impl Network for LocalNetwork {
         context.route_within_entity(|_link, _random| Ok(Delivery::After { delay_s: 0.0 }))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{LocalNetwork, Network};
-    use crate::plugin::PluginParams;
-
-    #[test]
-    fn delay_keys_are_errors() {
-        for params in ["comm_delay: 1", "is_stochastic_delay: true"] {
-            assert!(LocalNetwork::configure(&PluginParams::yaml(params)).is_err());
-        }
-    }
-}

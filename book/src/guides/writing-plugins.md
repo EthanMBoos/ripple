@@ -247,13 +247,15 @@ rules are in the [plugin API](../reference/plugin-api.md#drawings).
 
 ## Testing
 
-- **Unit tests** go in a `#[cfg(test)] mod tests` block at the bottom of the
-  plugin file. Call `configure`, `new`, and your equations directly with
-  hand-picked inputs: "at zero noise, the measurement equals truth plus
-  bias".
-- **Mission tests** go in your crate's `tests/` folder. Build the registry
-  `ripple` uses, load a mission, run it to the end, and check the events or
-  scores; the [tutorial](../tutorial/first-autonomy.md#6-test-it) shows one.
+- **One mission test** in your crate's `tests/` folder. Build the registry
+  `ripple` uses, load a mission, run it to the end, and check the outcome;
+  the [tutorial](../tutorial/first-autonomy.md#6-test-it) shows one.
+- **A unit test for a constant, a sign, or a closed form**, in a
+  `#[cfg(test)] mod tests` block at the bottom of the plugin file: "at zero
+  noise, the measurement equals truth plus bias". Nothing for
+  configuration or error wording. [Rust
+  style](../development/rust-style.md#tests-record-references-and-the-rules-the-proofs-do-not-reach)
+  says what a test is for here.
 
 Before submitting a change, run the project's checks:
 

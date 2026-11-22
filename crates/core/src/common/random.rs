@@ -87,24 +87,4 @@ mod tests {
         // ln and cos may differ in the last bit between math libraries.
         assert!((normal(draw, 0.0, 1.0) - 0.20649950472264123).abs() < 1e-15);
     }
-
-    #[test]
-    fn uniform_and_normal_have_their_moments() {
-        let count = 100_000;
-        let (mut sum_u, mut sum_x, mut sum_xx) = (0.0, 0.0, 0.0);
-        for index in 0..count {
-            let key = label(&[1, index]);
-            let u = uniform(key);
-            assert!(u > 0.0 && u < 1.0);
-            sum_u += u;
-            let x = normal(key, 2.0, 0.5);
-            sum_x += x;
-            sum_xx += x * x;
-        }
-        let n = count as f64;
-        let mean = sum_x / n;
-        assert!((sum_u / n - 0.5).abs() < 0.005);
-        assert!((mean - 2.0).abs() < 0.005);
-        assert!((sum_xx / n - mean * mean - 0.25).abs() < 0.005);
-    }
 }

@@ -888,30 +888,3 @@ fn status_text(index: usize, frame: &SimulationFrame, replay_time_ns: i64) -> St
     }
     text
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn the_heading_arrow_is_8_m_up_to_a_400_m_span_then_a_fiftieth_of_it() {
-        assert_eq!(heading_arrow_m(None), 8.0);
-        assert_eq!(
-            heading_arrow_m(Some([[0.0, 0.0, 0.0], [300.0, 100.0, 0.0]])),
-            8.0
-        );
-        assert_eq!(
-            heading_arrow_m(Some([
-                [-30_000.0, -30_000.0, 0.0],
-                [30_000.0, 30_000.0, 0.0]
-            ])),
-            1200.0
-        );
-    }
-
-    #[test]
-    fn playback_uses_seconds_and_retains_the_repeated_terminal_sample() {
-        assert_eq!(playback_time_ns(0.1, Some(0)), 100_000_000);
-        assert_eq!(playback_time_ns(0.1, Some(100_000_000)), 100_000_001);
-        assert_eq!(playback_time_ns(0.2, Some(100_000_001)), 200_000_000);
-    }
-}

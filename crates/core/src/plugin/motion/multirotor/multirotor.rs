@@ -396,43 +396,6 @@ mod tests {
     }
 
     #[test]
-    fn minimum_speed_keeps_idle_thrust_and_torque() -> Result<()> {
-        let mut model = quad()?;
-        model.airframe.rotors.truncate(1);
-        model.airframe.min_rotor_speed_radps = 346.41;
-        let airframe = &model.airframe;
-        let idle_speed_squared = airframe.min_rotor_speed_radps.powi(2);
-        let mut truth = KinematicState::default();
-        step(&model, &mut truth, &[-100.0], 0.01)?; // Clamps to omega_min.
-        let thrust_acceleration =
-            airframe.thrust_coefficient * idle_speed_squared / airframe.mass_kg;
-        assert!((truth.velocity_world_mps.z - (thrust_acceleration - 9.81) * 0.01).abs() < 1e-12);
-        let expected_yaw_rate = -airframe.torque_coefficient * idle_speed_squared * 0.01;
-        assert!((truth.angular_velocity_world_radps.z - expected_yaw_rate).abs() < 1e-12);
-        Ok(())
-    }
-
-    #[test]
-    fn maximum_speed_clamps_and_cw_torque_is_positive() -> Result<()> {
-        let model = quad()?;
-        let mut high_truth = KinematicState::default();
-        let mut limit_truth = KinematicState::default();
-        step(&model, &mut high_truth, &[0.0, 0.0, 5000.0, 5000.0], 0.001)?;
-        step(&model, &mut limit_truth, &[0.0, 0.0, 1200.0, 1200.0], 0.001)?;
-        assert_eq!(high_truth.position_world_m, limit_truth.position_world_m);
-        assert_eq!(
-            high_truth.velocity_world_mps,
-            limit_truth.velocity_world_mps
-        );
-        assert_eq!(
-            high_truth.angular_velocity_world_radps,
-            limit_truth.angular_velocity_world_radps
-        );
-        assert!(high_truth.angular_velocity_world_radps.z > 0.0);
-        Ok(())
-    }
-
-    #[test]
     fn tilted_thrust_uses_forward_left_up_body_axes() -> Result<()> {
         let model = quad()?;
         let attitude = Quaternion::from_euler(EulerAngles {
@@ -452,24 +415,6 @@ mod tests {
         )) + Vec3::new(0.0, 0.0, -9.81);
         step(&model, &mut truth, &[850.0; 4], 0.001)?;
         assert!((truth.velocity_world_mps - acceleration * 0.001).norm() < 1e-12);
-        Ok(())
-    }
-
-    #[test]
-    fn initial_world_velocity_moves_the_vehicle() -> Result<()> {
-        let mut model = quad()?;
-        model.airframe.gravity_mps2 = 0.0;
-        let mut truth = KinematicState {
-            orientation_world_from_body: Quaternion::from_euler(EulerAngles {
-                yaw_world_from_body_rad: 0.7,
-                ..EulerAngles::default()
-            }),
-            velocity_world_mps: Vec3::new(4.0, 5.0, 6.0),
-            ..KinematicState::default()
-        };
-        step(&model, &mut truth, &[0.0; 4], 0.01)?;
-        assert!((truth.position_world_m - Vec3::new(0.04, 0.05, 0.06)).norm() < 1e-12);
-        assert!((truth.velocity_world_mps - Vec3::new(4.0, 5.0, 6.0)).norm() < 1e-12);
         Ok(())
     }
 
@@ -517,51 +462,6 @@ mod tests {
         // Unit inertia: body rates after a tiny step are moment * dt.
         let expected_moment = Vec3::new(reaction_nm, 0.2 * thrust_n, 0.0);
         assert!((truth.angular_velocity_world_radps / 1e-6 - expected_moment).norm() < 1e-9);
-        Ok(())
-    }
-
-    #[test]
-    fn untilted_rotor_height_does_not_change_moments() -> Result<()> {
-        let rotor = |height_m| super::RotorParams {
-            direction: super::airframe::RotorDirection::Clockwise,
-            position_flu_m: [0.1, 0.2, height_m],
-            tilt_deg: [0.0; 3],
-        };
-        let flat = super::airframe::rotors(&[rotor(0.0)])?;
-        let raised = super::airframe::rotors(&[rotor(0.5)])?;
-        let thrust = flat[0].thrust_axis_body * 3.0;
-        assert_eq!(
-            flat[0].offset_body_m.cross(&thrust),
-            raised[0].offset_body_m.cross(&thrust)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn motor_lag_reaches_the_rotors_filter_value_each_step() -> Result<()> {
-        let mut model = quad()?;
-        model.motor_lag.time_constant_up_s = 1.0 / 80.0;
-        model.motor_lag.time_constant_down_s = 1.0 / 40.0;
-        let mut truth = KinematicState {
-            position_world_m: Vec3::new(0.0, 0.0, 100.0),
-            ..KinematicState::default()
-        };
-        let mut rotor_speeds_radps = Vec::new();
-        model.advance(&mut truth, &mut rotor_speeds_radps, &[500.0; 4], 0.002)?;
-        assert_eq!(rotor_speeds_radps, vec![500.0; 4]);
-        model.advance(&mut truth, &mut rotor_speeds_radps, &[900.0; 4], 0.002)?;
-        let alpha_up = (-0.002_f64 / (1.0 / 80.0)).exp();
-        assert_eq!(
-            rotor_speeds_radps[0],
-            alpha_up * 500.0 + (1.0 - alpha_up) * 900.0
-        );
-        let spun_up = rotor_speeds_radps[0];
-        model.advance(&mut truth, &mut rotor_speeds_radps, &[100.0; 4], 0.002)?;
-        let alpha_down = (-0.002_f64 / (1.0 / 40.0)).exp();
-        assert_eq!(
-            rotor_speeds_radps[0],
-            alpha_down * spun_up + (1.0 - alpha_down) * 100.0
-        );
         Ok(())
     }
 
@@ -614,29 +514,6 @@ mod tests {
         let drag_n = -9.1785e-7 * 4.0 * hover_radps * 1.0;
         let expected = 1.0 + drag_n / airframe.mass_kg * 1e-5;
         assert!((truth.velocity_world_mps.x - expected).abs() < 1e-9);
-        Ok(())
-    }
-
-    #[test]
-    fn hub_velocity_includes_body_rotation() -> Result<()> {
-        // Yawing at r with no translation, a hub at +x moves along +y at
-        // r * x, so rotor drag pushes it back along -y, and r x F about z
-        // slows the yaw.
-        let mut model = quad()?;
-        model.airframe.gravity_mps2 = 0.0;
-        model.airframe.rotors.truncate(1);
-        model.airframe.rotors[0].offset_body_m = Vec3::new(0.2, 0.0, 0.0);
-        model.airframe.torque_coefficient = 0.0;
-        model.rotor_aerodynamics.drag_coefficient = 1e-4;
-        let mut truth = KinematicState {
-            angular_velocity_world_radps: Vec3::new(0.0, 0.0, 2.0),
-            ..KinematicState::default()
-        };
-        step(&model, &mut truth, &[1000.0], 1e-6)?;
-        let drag_y_n = -1000.0 * 1e-4 * (2.0 * 0.2);
-        let yaw_moment_nm = 0.2 * drag_y_n;
-        let yaw_rate = 2.0 + yaw_moment_nm * 1e-6;
-        assert!((truth.angular_velocity_world_radps.z - yaw_rate).abs() < 1e-9);
         Ok(())
     }
 

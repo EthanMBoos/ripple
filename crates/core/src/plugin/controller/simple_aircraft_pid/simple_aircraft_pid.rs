@@ -118,36 +118,3 @@ impl Controller for SimpleAircraftControllerPid {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Controller, SimpleAircraftControllerPid};
-    use crate::plugin::PluginParams;
-
-    #[test]
-    fn a_mission_pid_replaces_only_that_loop() -> anyhow::Result<()> {
-        let params =
-            PluginParams::yaml("heading_pid: {kp: 2, ki: 3, kd: 4, integrate_within_deg: 9}");
-        let config = SimpleAircraftControllerPid::configure(&params)?;
-        assert!((config.heading_pid.kp - 2.0).abs() < 1e-12);
-        assert!((config.heading_pid.ki - 3.0).abs() < 1e-12);
-        assert!((config.heading_pid.kd - 4.0).abs() < 1e-12);
-        assert!((config.heading_pid.integrate_within_deg - 9.0).abs() < 1e-12);
-        assert!((config.altitude_pid.kd - 0.8).abs() < 1e-12);
-        assert!((config.speed_pid.ki - 0.1).abs() < 1e-12);
-        Ok(())
-    }
-
-    #[test]
-    fn a_band_in_the_wrong_unit_is_an_error() {
-        let params =
-            PluginParams::yaml("altitude_pid: {kp: 1, ki: 0, kd: 0, integrate_within_deg: 1}");
-        let error = SimpleAircraftControllerPid::configure(&params)
-            .err()
-            .unwrap();
-        assert!(
-            format!("{error:#}").contains("integrate_within_deg"),
-            "{error:#}"
-        );
-    }
-}

@@ -1,12 +1,10 @@
 //! Public plugin contracts; fixtures are not a separate application.
-#[path = "support/lifecycle.rs"]
-mod lifecycle;
 #[path = "support/plugin_fixtures.rs"]
 mod plugin_fixtures;
 
 use anyhow::Result;
 use plugin_fixtures::*;
-use ripple_core::{Drawing, Params, Simulation, record};
+use ripple_core::{Params, Simulation};
 use std::sync::Arc;
 
 /// Overrides that replace whole plugin slots, such as
@@ -59,123 +57,6 @@ fn duplicate_registration_and_unknown_plugins_fail_before_execution() -> Result<
     Ok(())
 }
 
-#[test]
-fn a_registered_name_in_the_wrong_category_is_rejected() -> Result<()> {
-    let registry = Arc::new(registry()?);
-    for (slot, plugins, expected) in [
-        (
-            "entities.agents.motion_model",
-            "{PositionSensor: {}}",
-            "unregistered Motion plugin 'PositionSensor'",
-        ),
-        (
-            "interactions",
-            "{PopulationMetrics: {}}",
-            "unregistered Interaction plugin 'PopulationMetrics'",
-        ),
-        (
-            "networks",
-            "{LocalNetwork: {}, Floor: {}}",
-            "unregistered Network plugin 'Floor'",
-        ),
-        (
-            "metrics",
-            "{ExampleNetwork: {}}",
-            "unregistered Metrics plugin 'ExampleNetwork'",
-        ),
-    ] {
-        let overrides = slots(&[(slot, plugins)]);
-        let error = Simulation::new(scenario(&overrides)?, Arc::clone(&registry))
-            .err()
-            .expect("wrong category must fail");
-        assert!(format!("{error:#}").contains(expected), "{error:#}");
-    }
-    Ok(())
-}
-
-#[test]
-fn different_categories_can_register_the_same_name() -> Result<()> {
-    let mut registry = registry()?;
-    // PositionSensor already names a sensor. A motion registration is independent.
-    registry.register_motion::<motion::EastwardMotion>("PositionSensor")?;
-    assert!(
-        registry
-            .register_motion::<motion::EastwardMotion>("PositionSensor")
-            .is_err()
-    );
-
-    let overrides = slots(&[(
-        "entities.agents.motion_model",
-        "{PositionSensor: {input: drive_speed}}",
-    )]);
-    let mut simulation = Simulation::new(scenario(&overrides)?, Arc::new(registry))?;
-    while simulation.step()?.is_some() {}
-    for entity in simulation.entities() {
-        assert!((entity.truth().position_world_m.x - 1.0).abs() < 1e-12);
-    }
-    Ok(())
-}
-
-#[test]
-fn interaction_messages_reach_both_metrics_in_the_same_tick() -> Result<()> {
-    let mut simulation = Simulation::new(scenario(&Params::new())?, Arc::new(registry()?))?;
-    simulation.step()?;
-    for (_, report) in simulation.metric_reports() {
-        // Pre-start interaction plus current interaction, delivered before the first metric step.
-        assert_eq!(report.teams[&1].values["samples"], 2.0);
-        assert_eq!(report.teams[&1].values["steps"], 1.0);
-    }
-    let names: Vec<String> = simulation
-        .metric_reports()
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    assert!(
-        names
-            .iter()
-            .any(|name| name.ends_with("PopulationMetrics:0"))
-    );
-    assert!(
-        names
-            .iter()
-            .any(|name| name.ends_with("PopulationMetrics:1"))
-    );
-    Ok(())
-}
-
-#[test]
-fn custom_network_delay_and_loss_change_only_delivered_statistics() -> Result<()> {
-    for (overrides, expected_samples) in [
-        (slots(&[("networks.ExampleNetwork.delay_s", "0.2")]), 9.0),
-        (
-            slots(&[("networks.ExampleNetwork.drop_messages", "true")]),
-            0.0,
-        ),
-    ] {
-        let simulation = simulate(&overrides)?;
-        for (_, report) in simulation.metric_reports() {
-            assert_eq!(report.teams[&1].values["samples"], expected_samples);
-        }
-        assert!((simulation.entities()[0].truth().position_world_m.x - 1.0).abs() < 1e-12);
-    }
-    Ok(())
-}
-
-#[test]
-fn all_world_plugin_categories_resolve_through_the_registry() -> Result<()> {
-    let registry = Arc::new(registry()?);
-    for slot in ["interactions", "networks", "metrics"] {
-        let overrides = slots(&[(slot, "{MissingPlugin: {}}")]);
-        assert!(
-            Simulation::new(scenario(&overrides)?, Arc::clone(&registry)).is_err(),
-            "{slot}"
-        );
-    }
-    let negative_delay = slots(&[("networks.ExampleNetwork.delay_s", "-1")]);
-    assert!(Simulation::new(scenario(&negative_delay)?, Arc::clone(&registry)).is_err());
-    Ok(())
-}
-
 struct FailingInteraction;
 impl ripple_core::plugin::Interaction for FailingInteraction {
     type Config = ();
@@ -207,109 +88,6 @@ fn world_plugin_failure_terminates_the_run_and_closes_other_plugins() -> Result<
     for (_, report) in simulation.metric_reports() {
         assert_eq!(report.teams[&1].values["closed"], 1.0);
     }
-    Ok(())
-}
-
-struct StopInteraction;
-impl ripple_core::plugin::Interaction for StopInteraction {
-    type Config = ();
-    fn new(_: &()) -> Self {
-        Self
-    }
-
-    fn step(
-        &mut self,
-        context: &mut ripple_core::plugin::InteractionContext<'_>,
-    ) -> Result<ripple_core::plugin::Update> {
-        Ok(if context.time.time_s >= 0.0 {
-            ripple_core::plugin::Update::Stop
-        } else {
-            ripple_core::plugin::Update::Applied
-        })
-    }
-}
-#[test]
-fn world_plugin_stop_emits_terminal_frame_and_closes_once() -> Result<()> {
-    let mut registry = registry()?;
-    registry.register_interaction::<StopInteraction>("StopInteraction")?;
-    let overrides = slots(&[("interactions", "{StopInteraction: {}}")]);
-    let mut simulation = Simulation::new(scenario(&overrides)?, Arc::new(registry))?;
-    assert!(simulation.step()?.is_some());
-    assert_eq!(
-        simulation.termination(),
-        Some(ripple_core::TerminationReason::PluginRequestedStop)
-    );
-    assert!(simulation.step()?.is_some());
-    assert!(simulation.step()?.is_none());
-    for (_, report) in simulation.metric_reports() {
-        assert_eq!(report.teams[&1].values["closed"], 1.0);
-        assert_eq!(report.teams[&1].values["steps"], 1.0);
-    }
-    Ok(())
-}
-
-#[test]
-fn every_frame_carries_the_plugins_drawings_in_entity_then_world_order() -> Result<()> {
-    let expected_sources: Vec<String> = (1..=8)
-        .map(|id| format!("DriveToGoal/{id}"))
-        .chain(["Floor".to_string()])
-        .collect();
-    let mut simulation = Simulation::new(scenario(&Params::new())?, Arc::new(registry()?))?;
-    let mut frames = Vec::new();
-    while let Some(frame) = simulation.step()? {
-        frames.push(frame);
-    }
-    for frame in &frames {
-        let sources: Vec<&str> = frame
-            .drawings
-            .iter()
-            .map(|plugin| plugin.source.as_str())
-            .collect();
-        assert_eq!(sources, expected_sources);
-        // The goal is fixed and shared between frames; the floor's line
-        // changes every tick.
-        let goal = &frame.drawings[0];
-        assert!(matches!(goal.fixed[..], [Drawing::Point { .. }]));
-        assert!(goal.changing.is_empty());
-        assert!(std::sync::Arc::ptr_eq(
-            &goal.fixed,
-            &frames[0].drawings[0].fixed
-        ));
-        let floor = &frame.drawings[8];
-        assert!(floor.fixed.is_empty());
-        let Drawing::Line { label, .. } = &floor.changing[0] else {
-            panic!("the floor draws a line");
-        };
-        assert_eq!(label, &format!("floor at {:.1} s", frame.time_s));
-    }
-    Ok(())
-}
-
-#[test]
-fn a_record_replays_each_frames_drawings() -> Result<()> {
-    let directory = std::env::temp_dir().join(format!(
-        "ripple-drawings-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&directory)?;
-    let path = directory.join("run.mcap");
-    let mut simulation = Simulation::new(scenario(&Params::new())?, Arc::new(registry()?))?;
-    let mut writer = record::RunWriter::create(&path, &simulation, false)?;
-    let mut frames = Vec::new();
-    while let Some(frame) = simulation.step()? {
-        writer.step_frame(&simulation, &frame)?;
-        frames.push(frame);
-    }
-    writer.finish_run(&simulation, None)?;
-    let replay = record::read_replay(&path)?;
-    assert_eq!(replay.frames.len(), frames.len());
-    for (saved, live) in replay.frames.iter().zip(&frames) {
-        assert_eq!(saved.drawings, live.drawings);
-    }
-    std::fs::remove_dir_all(&directory)?;
     Ok(())
 }
 
@@ -346,35 +124,5 @@ fn a_requested_entity_is_built_next_tick_with_the_requested_values() -> Result<(
         .collect();
     assert!(x[0] > 11.0 && x[0] <= 12.0 + 1e-9, "{x:?}");
     assert!((x[1] - 20.0).abs() < 1e-12, "{x:?}");
-    Ok(())
-}
-
-#[test]
-fn a_spawn_request_for_an_unknown_group_or_plugin_stops_the_run() -> Result<()> {
-    let registry = Arc::new(registry()?);
-    for (path, value, expected) in [
-        (
-            "entities.launcher.autonomy.Launcher.recipe",
-            "nowhere",
-            "the mission has no recipe `nowhere`",
-        ),
-        (
-            "entities.launcher.autonomy.Launcher.goal_plugin",
-            "Straight",
-            "the recipe has no autonomy plugin `Straight`",
-        ),
-    ] {
-        let mut simulation =
-            Simulation::new(spawn_requests(&[(path, value)])?, Arc::clone(&registry))?;
-        let error = loop {
-            match simulation.step() {
-                Ok(Some(_)) => continue,
-                Ok(None) => panic!("the bad request must stop the run"),
-                Err(error) => break format!("{error:#}"),
-            }
-        };
-        assert!(error.contains(expected), "{error}");
-        assert!(error.contains("Launcher:0 of entity 1"), "{error}");
-    }
     Ok(())
 }

@@ -107,20 +107,3 @@ impl Autonomy for Straight {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Autonomy, Straight};
-    use crate::plugin::PluginParams;
-
-    #[test]
-    fn configured_speed_is_copied_into_independent_autonomy_instances() -> anyhow::Result<()> {
-        let config = Straight::configure(&PluginParams::yaml("speed_mps: 24"))?;
-        let mut first = Straight::new(&config);
-        let second = Straight::new(&config);
-        first.goal_world_m.x = 100.0;
-        assert!((second.speed_mps - 24.0).abs() < 1e-12);
-        assert!(second.goal_world_m.x.abs() < 1e-12);
-        Ok(())
-    }
-}

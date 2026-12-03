@@ -76,6 +76,27 @@ fn a_one_hub_day_is_delivered() -> Result<()> {
 }
 
 #[test]
+fn recovering_from_an_outage_does_not_launch_flights_for_expired_requests() -> Result<()> {
+    let changes = hubs(vec![("run.end_s".to_owned(), "400".to_owned())], 1);
+    let changes = with(
+        changes,
+        "events.scripted",
+        "[{kind: outage, at_min: 0, until_min: 4, hubs: [1]}]",
+    );
+    let changes = with(changes, "requests.until_s", "180");
+    let changes = with(changes, "requests.per_hub_per_hour", "120");
+    let changes = with(changes, "requests.routine_deadline_s", "30");
+    let changes = with(changes, "requests.urgent_deadline_s", "30");
+    let changes = with(changes, "requests.trauma_deadline_s", "30");
+
+    let (values, _) = run("region.yaml", &changes)?;
+    assert_eq!(values["requests"], 6.0);
+    assert_eq!(values.get("flights").copied().unwrap_or_default(), 0.0);
+    assert_eq!(values["missed_grounded"], 6.0);
+    Ok(())
+}
+
+#[test]
 fn the_replanner_answers_a_surge_with_help_from_other_hubs() -> Result<()> {
     let surge = "[{kind: surge, at_min: 10, hubs: [1]}]";
     let base = with(hubs(short_day(60), 4), "events.scripted", surge);

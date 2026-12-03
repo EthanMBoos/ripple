@@ -61,8 +61,8 @@ impl Dispatcher {
         Ok(())
     }
 
-    /// Assigns waiting requests to idle vehicles, and records the requests
-    /// past their deadline that nothing can serve.
+    /// Assigns waiting requests to idle vehicles, or closes expired requests
+    /// without letting them take a vehicle or stock from a live request.
     fn assign(&mut self, context: &mut AgentContext, now_s: f64) -> Result<()> {
         let mut waiting: Vec<Request> = self.waiting().into_iter().cloned().collect();
         waiting.sort_by(|a, b| {
@@ -74,8 +74,33 @@ impl Dispatcher {
         });
         let mut taken: BTreeSet<i32> = BTreeSet::new();
         for request in &waiting {
+            if request.deadline_s < now_s {
+                let reason = self
+                    .last_miss_reason
+                    .remove(&request.id)
+                    .unwrap_or(MissReason::Deadline);
+                self.open.remove(&request.id);
+                *self
+                    .tallies
+                    .entry(request.hub)
+                    .or_default()
+                    .missed
+                    .entry(reason)
+                    .or_insert(0) += 1;
+                context.messages.publish(
+                    "GlobalNetwork",
+                    MISSED_TOPIC,
+                    Missed {
+                        request_id: request.id,
+                        reason,
+                        time_s: now_s,
+                    },
+                )?;
+                continue;
+            }
             match self.best_vehicle(request, &taken, now_s) {
                 Ok(candidate) => {
+                    self.last_miss_reason.remove(&request.id);
                     taken.insert(candidate.vehicle_id);
                     if let Some(stock) = self.stock.get_mut(&candidate.hub)
                         && let Some(units) = stock.get_mut(&request.item)
@@ -102,24 +127,7 @@ impl Dispatcher {
                     )?;
                 }
                 Err(reason) => {
-                    if request.deadline_s < now_s && self.missed.insert(request.id) {
-                        *self
-                            .tallies
-                            .entry(request.hub)
-                            .or_default()
-                            .missed
-                            .entry(reason)
-                            .or_insert(0) += 1;
-                        context.messages.publish(
-                            "GlobalNetwork",
-                            MISSED_TOPIC,
-                            Missed {
-                                request_id: request.id,
-                                reason,
-                                time_s: now_s,
-                            },
-                        )?;
-                    }
+                    self.last_miss_reason.insert(request.id, reason);
                 }
             }
         }
@@ -278,7 +286,7 @@ impl Dispatcher {
 
 fn rank(reason: MissReason) -> u8 {
     match reason {
-        MissReason::NoVehicle => 0,
+        MissReason::Deadline | MissReason::NoVehicle => 0,
         MissReason::OutOfRange => 1,
         MissReason::Grounded => 2,
         MissReason::NoStock => 3,

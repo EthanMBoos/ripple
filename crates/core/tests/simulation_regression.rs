@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use ripple_core::{Mission, Params, Simulation, TraceSink};
+use ripple_core::{EventKind, Mission, Params, Simulation, TraceSink};
 
 #[derive(Debug, PartialEq, Eq)]
 struct MissionOutput {
@@ -84,5 +84,51 @@ fn contacts_retain_their_mission_entity_block_id() -> Result<()> {
         .map(|entity| (entity.id, entity.group_index))
         .collect();
     assert_eq!(block_ids, vec![(1, 0), (2, 1)]);
+    Ok(())
+}
+
+fn scheduled_spawn_times(overrides: &Params) -> Result<Vec<f64>> {
+    let core = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mission = Mission::load(
+        &core.join("tests/fixtures/fractional_spawns.yaml"),
+        &core.join("../.."),
+        overrides,
+    )?;
+    let mut simulation = Simulation::new(
+        mission.scenario,
+        Arc::new(ripple_core::plugin::PluginRegistry::with_builtins()),
+    )?;
+    while simulation.step()?.is_some() {}
+    Ok(simulation
+        .events()
+        .iter()
+        .filter(|event| event.kind == EventKind::EntityGenerated)
+        .map(|event| event.time_s)
+        .collect())
+}
+
+#[test]
+fn scheduled_spawns_round_each_nominal_deadline_without_drift() -> Result<()> {
+    // The fifth nominal deadline (1.625 s) is equally close to two ticks.
+    assert_eq!(
+        scheduled_spawn_times(&Params::new())?,
+        [0.0, 0.5, 0.75, 1.25, 1.5, 2.0, 2.5, 2.75]
+    );
+    Ok(())
+}
+
+#[test]
+fn scheduled_spawns_keep_every_batch_due_on_the_same_tick() -> Result<()> {
+    let overrides = [
+        ("entities.blue.count", "9"),
+        ("entities.blue.spawn.rate_hz", "8"),
+        ("entities.blue.spawn.batch_size", "2"),
+    ]
+    .map(|(path, value)| (path.to_owned(), value.to_owned()));
+    // Two batches each at ticks 0 and 1, then one entity from the final batch.
+    assert_eq!(
+        scheduled_spawn_times(&Params::from(overrides))?,
+        [0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.25, 0.25, 0.5]
+    );
     Ok(())
 }

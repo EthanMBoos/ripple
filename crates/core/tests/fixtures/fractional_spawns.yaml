@@ -1,0 +1,10 @@
+format_version: 1
+name: Fractional spawn period
+run: {end_s: 3.0, dt_s: 0.25}
+entities:
+  blue:
+    team: 1
+    count: 8
+    spawn: {rate_hz: 2.4615384615384617, batch_size: 1, start_s: 0}
+    autonomy: {WaypointFollower: {waypoints_m: [[100, 0, 0]], speed_mps: 1}}
+    motion_model: {SingleIntegrator: {}}

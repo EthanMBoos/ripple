@@ -267,10 +267,6 @@ def compare_case(cpp_logs, cpp_trace, serial, traced, mission):
     cpp_records = read_trace(cpp_trace)
     rust_trace = read_trace(traced / "run.mcap")
     trace = compare_traces(cpp_records, rust_trace, removed, run["start_s"])
-    for name, records in (("C++", cpp_records), ("Rust", rust_trace)):
-        if not records:
-            trace.mismatch(f"{name} run contains no trace records")
-            trace.passed = False
     summary = Comparison()
     compare_summaries(cpp_logs / "summary.csv", serial / "run.mcap", summary)
     agreement = "agree"

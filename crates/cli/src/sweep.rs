@@ -22,9 +22,7 @@
 //! parameter values.
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use ripple_core::{
-    Mission, Params, ScenarioConfig, Simulation, TerminationReason, plugin::PluginRegistry,
-};
+use ripple_core::{Mission, Params, Simulation, TerminationReason, plugin::PluginRegistry};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 use std::{
@@ -226,7 +224,7 @@ pub(crate) fn sweep(
 
     // Check file syntax and override paths before creating output. Scenario
     // validation happens per case, so a bad configuration is recorded in its row.
-    load_case(&spec, &base, root, 0)
+    let first_case = load_case(&spec, &base, root, 0)
         .context("the first case does not load; check the sweep paths")?;
 
     let (shard_index, shard_count) = match (options.shard_index, options.shard_count) {
@@ -240,6 +238,7 @@ pub(crate) fn sweep(
             return campaign::run(&campaign::CampaignRequest {
                 typed: &options.sweep,
                 sweep_path,
+                base_path: &first_case.source,
                 sweep_name: &sweep_name,
                 total_case_count,
                 root: &root,
@@ -485,7 +484,7 @@ fn case_inputs(spec: &SweepFile, index: usize) -> (Option<u32>, BTreeMap<String,
 
 /// Loads the base mission with this case's values, applied exactly like
 /// command-line overrides (after template expansion, every path must exist).
-fn load_case(spec: &SweepFile, base: &Path, root: &Path, index: usize) -> Result<ScenarioConfig> {
+fn load_case(spec: &SweepFile, base: &Path, root: &Path, index: usize) -> Result<Mission> {
     let (seed, parameters) = case_inputs(spec, index);
     let mut overrides = Params::new();
     for (path, value) in parameters {
@@ -494,7 +493,7 @@ fn load_case(spec: &SweepFile, base: &Path, root: &Path, index: usize) -> Result
     if let Some(seed) = seed {
         overrides.insert("run.seed".into(), seed.to_string());
     }
-    Ok(Mission::load(base, root, &overrides)?.scenario)
+    Mission::load(base, root, &overrides)
 }
 
 fn run_case(
@@ -516,7 +515,7 @@ fn run_case(
         metrics: BTreeMap::new(),
     };
     let result = (|| -> Result<()> {
-        let config = load_case(spec, base, root, index)?;
+        let config = load_case(spec, base, root, index)?.scenario;
         row.seed = config.run.seed;
         // One worker per case: Slurm gives each shard one CPU.
         let mut simulation = Simulation::new(config, Arc::clone(registry))?;

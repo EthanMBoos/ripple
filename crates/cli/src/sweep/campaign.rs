@@ -22,9 +22,8 @@
 //! - No retry command: `ripple sweep` on the same file resumes its newest
 //!   unfinished run. An errored case is a result, not unfinished, so a
 //!   deterministic error is not rerun every time the command is typed.
-//! - A resume keeps the recorded job count and refuses when the sweep file
-//!   or the binary hash changed or the recorded parent is alive: rows from
-//!   two versions in one results file is the error nobody could see later.
+//! - A resume keeps the recorded job count and refuses when the sweep file,
+//!   base mission, or binary changed, or the recorded parent is alive.
 //! - Ctrl-C once writes `stop` and lets running cases finish; twice kills. A
 //!   file rather than a signal works the same under Slurm.
 //! - Progress is read from the rows on disk, so `ripple status` works from
@@ -53,6 +52,11 @@ pub(crate) struct CampaignRecord {
     pub(crate) sweep: PathBuf,
     #[serde(default)]
     pub(crate) sweep_sha256: String,
+    /// The resolved base mission file, including defaults not swept over.
+    #[serde(default)]
+    pub(crate) base: PathBuf,
+    #[serde(default)]
+    pub(crate) base_sha256: String,
     /// The executable that ran `ripple sweep`, so every shard uses one build.
     pub(crate) binary: PathBuf,
     #[serde(default)]
@@ -93,6 +97,7 @@ pub(crate) struct CampaignRequest<'a> {
     /// The sweep file as typed, for the messages.
     pub(crate) typed: &'a Path,
     pub(crate) sweep_path: PathBuf,
+    pub(crate) base_path: &'a Path,
     pub(crate) sweep_name: &'a str,
     pub(crate) total_case_count: usize,
     pub(crate) root: &'a Path,
@@ -125,6 +130,7 @@ struct ShardProgress {
 pub(crate) fn run(request: &CampaignRequest<'_>) -> Result<()> {
     let binary = std::env::current_exe().context("find the ripple executable")?;
     let sweep_sha256 = sha256_file(&request.sweep_path)?;
+    let base_sha256 = sha256_file(request.base_path)?;
     let binary_sha256 = sha256_file(&binary)?;
     let family = request.root.join("sweeps").join(request.sweep_name);
 
@@ -150,6 +156,12 @@ pub(crate) fn run(request: &CampaignRequest<'_>) -> Result<()> {
                 state.record.binary_sha256 == binary_sha256,
                 "{}: {label} is unfinished, but the ripple binary changed since it started; use --new",
                 request.sweep_name
+            );
+            ensure!(
+                state.record.base == request.base_path && state.record.base_sha256 == base_sha256,
+                "{}: {label} is unfinished, but the base mission {} changed since it started; use --new",
+                request.sweep_name,
+                request.base_path.display()
             );
             if let Some(pid) = running_pid(&run) {
                 bail!(
@@ -191,6 +203,8 @@ pub(crate) fn run(request: &CampaignRequest<'_>) -> Result<()> {
             let record = CampaignRecord {
                 sweep: request.sweep_path.clone(),
                 sweep_sha256,
+                base: request.base_path.to_path_buf(),
+                base_sha256,
                 binary,
                 binary_sha256,
                 jobs,
@@ -850,6 +864,8 @@ mod tests {
         CampaignRecord {
             sweep: PathBuf::from("/work/test.sweep.yaml"),
             sweep_sha256: "abc".into(),
+            base: PathBuf::from("/work/base.yaml"),
+            base_sha256: "ghi".into(),
             binary: PathBuf::from("/work/ripple"),
             binary_sha256: "def".into(),
             jobs,

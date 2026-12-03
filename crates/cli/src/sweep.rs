@@ -520,11 +520,11 @@ fn run_case(
         row.seed = config.run.seed;
         // One worker per case: Slurm gives each shard one CPU.
         let mut simulation = Simulation::new(config, Arc::clone(registry))?;
-        while simulation.step()?.is_some() {
-            ensure!(
-                simulation.step_count() <= max_steps,
-                "run exceeded {max_steps} steps"
-            );
+        loop {
+            crate::run::check_step_budget(&simulation, max_steps)?;
+            if simulation.step()?.is_none() {
+                break;
+            }
         }
         row.steps = Some(simulation.step_count());
         row.termination = simulation.termination();

@@ -98,3 +98,42 @@ entities:
             .is_empty()
     );
 }
+
+#[test]
+fn the_step_limit_caps_advancing_steps_but_allows_the_terminal_frame() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mission = root.join("missions/waypoints-point-agents.yaml");
+    let temp = tempfile::tempdir().unwrap();
+
+    for (name, end_s, succeeds, frames) in [
+        ("exhausted", "run.end_s:=1", false, 2),
+        ("ends_at_limit", "run.end_s:=0.2", true, 3),
+    ] {
+        let output = temp.path().join(name);
+        let run = Command::new(env!("CARGO_BIN_EXE_ripple"))
+            .current_dir(&root)
+            .arg("run")
+            .arg(&mission)
+            .args(["--headless", "--max-steps", "2", end_s, "--output"])
+            .arg(&output)
+            .output()
+            .unwrap();
+        assert_eq!(
+            run.status.success(),
+            succeeds,
+            "{name}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let recording = output.join("run.mcap");
+        assert_eq!(
+            record::read_result(&recording).unwrap()["steps"],
+            "2",
+            "{name}"
+        );
+        assert_eq!(
+            record::read_frames(&recording).unwrap().len(),
+            frames,
+            "{name}"
+        );
+    }
+}

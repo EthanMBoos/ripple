@@ -87,7 +87,6 @@ impl TerrainCollision {
         end_world_m: Vec3,
     ) -> bool {
         let [west_m, north_m, _] = terrain.sample(0, 0);
-        let [east_m, south_m, _] = terrain.sample(terrain.rows() - 1, terrain.columns() - 1);
         let mut cuts = vec![0.0, 1.0];
         for (from_m, to_m, grid_origin_m) in [
             (start_world_m.x, end_world_m.x, west_m),
@@ -117,10 +116,7 @@ impl TerrainCollision {
                 let position_m = position_at(t);
                 let ground_z = if on_grid {
                     terrain
-                        .height_at(
-                            position_m.x.clamp(west_m, east_m),
-                            position_m.y.clamp(south_m, north_m),
-                        )
+                        .height_at_clamped(position_m.x, position_m.y)
                         .expect("inside the grid")
                 } else {
                     Terrain::OFF_GRID_Z

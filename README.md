@@ -28,7 +28,7 @@ mission runs from 4 hubs to 1,024. The code is in
 
 ## Try it
 
-With Rust installed, from the repository root:
+With Rust 1.95 or newer installed, from the repository root:
 
 ```sh
 cargo install --path crates/ripple --locked

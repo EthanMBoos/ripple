@@ -10,7 +10,7 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 license = "LGPL-3.0-or-later"
 
 # Physics loops are written indexed, as the equations are (the book's

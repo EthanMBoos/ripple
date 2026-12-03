@@ -120,6 +120,43 @@ fn agents_hit_a_ridge_crossed_between_steps_and_flat_ground_off_the_grid() -> Re
 }
 
 #[test]
+fn agent_clears_the_edge_of_a_decimal_grid() -> Result<()> {
+    let directory =
+        std::env::temp_dir().join(format!("terrain-decimal-edge-{}", std::process::id()));
+    fs::create_dir_all(&directory)?;
+    fs::write(directory.join("flat.f32"), [0_u8; 32])?;
+    let header = directory.join("flat.terrain.yaml");
+    fs::write(
+        &header,
+        "format_version: 1\nsource: flat decimal grid\n\
+         origin: {latitude_deg: 0, longitude_deg: 0, altitude_m: 0}\n\
+         west_m: 0\nnorth_m: 0.1\ncell_m: 0.1\ncolumns: 4\nrows: 2\n\
+         heights: flat.f32\nno_data: -9999\n",
+    )?;
+    let scenario = ScenarioConfig {
+        run: RunConfig {
+            dt_s: 1.0,
+            end_s: 2.0,
+            ..RunConfig::default()
+        },
+        terrain: Some(header),
+        interactions: vec![PluginConfig::new("TerrainCollision")],
+        entities: vec![agent(1, Vec3::new(0.2, 0.05, 1.0), [0.2, 0.0, 0.0])?],
+        ..ScenarioConfig::default()
+    };
+    let mut simulation = Simulation::new(scenario, Arc::new(PluginRegistry::with_builtins()))?;
+    fs::remove_dir_all(directory)?;
+
+    assert!(simulation.step()?.is_some());
+
+    let [entity] = simulation.entities() else {
+        anyhow::bail!("the agent should still be flying after crossing the grid edge");
+    };
+    assert!((entity.truth().position_world_m - Vec3::new(0.4, 0.05, 1.0)).norm() < 1e-12);
+    Ok(())
+}
+
+#[test]
 fn fixed_wing_flies_a_terrain_mission() -> Result<()> {
     let terrain = ridge("terrain-fixed-wing", false)?;
     let scenario = || -> Result<ScenarioConfig> {

@@ -173,7 +173,14 @@ impl Terrain {
     /// Ground height (local `z`) at a position, interpolated between the four
     /// surrounding samples. `None` off the grid or next to a missing sample.
     pub fn height_at(&self, east_m: f64, north_m: f64) -> Option<f64> {
-        self.surface_at(east_m, north_m)
+        self.surface_at(east_m, north_m, false)
+            .map(|surface| surface.height_m)
+    }
+
+    /// Height for a swept piece already classified as on-grid. Clamp after
+    /// converting to grid coordinates so rounding cannot put an edge outside.
+    pub(crate) fn height_at_clamped(&self, east_m: f64, north_m: f64) -> Option<f64> {
+        self.surface_at(east_m, north_m, true)
             .map(|surface| surface.height_m)
     }
 
@@ -187,20 +194,23 @@ impl Terrain {
     /// The ground's upward unit normal (east, north, up) at a position, from
     /// the slope of the interpolated surface; straight up off the grid.
     pub fn ground_normal(&self, east_m: f64, north_m: f64) -> Vec3 {
-        match self.surface_at(east_m, north_m) {
+        match self.surface_at(east_m, north_m, false) {
             Some(surface) => Vec3::new(-surface.slope_east, -surface.slope_north, 1.0).normalize(),
             None => Vec3::z(),
         }
     }
 
-    /// Height and slope of the interpolated surface, `None` off the grid or
-    /// next to a missing sample.
-    fn surface_at(&self, east_m: f64, north_m: f64) -> Option<Surface> {
-        let column = (east_m - self.west_m) / self.cell_m;
-        let row = (self.north_m - north_m) / self.cell_m;
+    /// Height and slope of the interpolated surface, optionally clamped to
+    /// the grid. Missing samples still return `None`.
+    fn surface_at(&self, east_m: f64, north_m: f64, clamp_to_grid: bool) -> Option<Surface> {
+        let mut column = (east_m - self.west_m) / self.cell_m;
+        let mut row = (self.north_m - north_m) / self.cell_m;
         let last_column = (self.columns - 1) as f64;
         let last_row = (self.rows - 1) as f64;
-        if !(0.0..=last_column).contains(&column) || !(0.0..=last_row).contains(&row) {
+        if clamp_to_grid {
+            column = column.clamp(0.0, last_column);
+            row = row.clamp(0.0, last_row);
+        } else if !(0.0..=last_column).contains(&column) || !(0.0..=last_row).contains(&row) {
             return None;
         }
         // On the last row or column, interpolate within the cell before it.

@@ -3,8 +3,8 @@
 
     python3 reference/determinism.py --output runs/determinism000
 
-Runs every mission (reference/project.py), the benchmark workloads, and three
-crowded collision missions with the command-line executable plain and with a
+Runs stock-build missions (reference/project.py), the benchmark workloads, and
+three crowded collision missions with the command-line executable plain and with a
 headless Rerun recording. Shipped missions and a small generated contact-sensing
 case also run with the observation trace; large generated workloads do not
 duplicate every agent's contacts in the check output, and the delivery study's
@@ -14,8 +14,9 @@ summary channel payloads must be byte-identical across the variants used, and
 the optional RRD export nonempty. The core-only runner then answers spatial
 queries with a scan and with grids of several cell widths (0.7 to 1,000 m);
 those must all write identical output too (the runner has only the stock
-plugins, so user-crate missions skip this). Writes
-report.json; exits non-zero on any difference. Standard library only.
+plugins, so user-crate missions skip this). PX4 missions are reported as
+skipped because the CLI is built without that feature. Writes report.json;
+exits non-zero on a failed run or any difference. Standard library only.
 """
 
 import argparse
@@ -76,21 +77,29 @@ def differences(base, other, label, compare_scenario=True):
 
 
 def check(cli, runner, name, mission, stock, trace, folder):
+    if mission.parent == ROOT / "crates/px4/missions":
+        return {"mission": name, "traced": False, "collisions": 0, "identical": None,
+                "differences": ["skipped: this mission requires --features px4"]}
     folder.mkdir()
     different = []
+    traced = False
     for label, options in CLI_VARIANTS:
         if label == "trace" and not trace:
             continue
         run = subprocess.run([cli, "run", mission, "--root", ROOT, "--output", folder / label,
                               *options], capture_output=True, text=True)
         if run.returncode and label == "plain":
-            # A mission that does not load (a model key missing from the
-            # environment, say) has no output to compare.
-            return {"mission": name, "traced": trace, "collisions": 0, "identical": None,
-                    "differences": [f"skipped: {run.stderr.strip().splitlines()[-1]}"]}
+            diagnostic = f"plain: exit code {run.returncode}"
+            stderr = run.stderr.strip().splitlines()
+            if stderr:
+                diagnostic += f": {stderr[-1]}"
+            return {"mission": name, "traced": False, "collisions": 0, "identical": False,
+                    "differences": [diagnostic]}
         run.check_returncode()
         if label != "plain":
             different += differences(folder / "plain", folder / label, label)
+        if label == "trace":
+            traced = True
     recording = folder / "recording/recording.rrd"
     if not recording.is_file() or not recording.stat().st_size:
         different.append("recording: no recording")
@@ -103,7 +112,7 @@ def check(cli, runner, name, mission, stock, trace, folder):
                                      compare_scenario=False)
     events = read_run(folder / "plain").events
     collisions = sum(event["kind"] in ("TeamCollision", "NonTeamCollision") for event in events)
-    return {"mission": name, "traced": trace, "collisions": collisions,
+    return {"mission": name, "traced": traced, "collisions": collisions,
             "identical": not different,
             "differences": different}
 

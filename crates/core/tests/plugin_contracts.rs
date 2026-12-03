@@ -4,7 +4,7 @@ mod plugin_fixtures;
 
 use anyhow::Result;
 use plugin_fixtures::*;
-use ripple_core::{Params, Simulation};
+use ripple_core::{Params, Simulation, TerminationReason};
 use std::sync::Arc;
 
 /// Overrides that replace whole plugin slots, such as
@@ -44,6 +44,27 @@ fn autonomy_uses_delivered_sensor_data_not_hidden_truth() -> Result<()> {
     assert!((simulation.entities()[0].truth().position_world_m.x - 0.2).abs() < 1e-12);
     Ok(())
 }
+
+#[test]
+fn a_zero_duration_run_emits_only_the_initial_state() -> Result<()> {
+    let mut config = scenario(&Params::new())?;
+    config.run.start_s = 10.0;
+    config.run.end_s = 10.0;
+    let mut simulation = Simulation::new(config, Arc::new(registry()?))?;
+    let initial_position = simulation.entities()[0].truth().position_world_m;
+
+    let terminal = simulation.step()?.expect("a terminal frame");
+    assert_eq!(simulation.step_count(), 0);
+    assert_eq!(simulation.termination(), Some(TerminationReason::TimeLimit));
+    assert_eq!(terminal.time_s, 10.0);
+    assert_eq!(
+        terminal.entities[0].truth.position_world_m,
+        initial_position
+    );
+    assert!(simulation.step()?.is_none());
+    Ok(())
+}
+
 #[test]
 fn duplicate_registration_and_unknown_plugins_fail_before_execution() -> Result<()> {
     let mut registry = registry()?;

@@ -34,14 +34,24 @@ class ReleaseCheckTest(unittest.TestCase):
         check = ReleaseCheck(40.0)
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "release-ready"
-            self.assertFalse(check.observe(39.0, True, report))
-            self.assertEqual(float(report.read_text()), 39.0)
+            self.assertFalse(check.observe(38.9, True, report))
+            self.assertFalse(report.exists())
+            self.assertFalse(check.observe(39.1, True, report))
+            self.assertEqual(list(map(float, report.read_text().split())), [38.9, 39.1])
             self.assertTrue(check.observe(39.5, False, report))
             self.assertFalse(report.exists())
 
     def test_no_release_never_misses(self):
         check = ReleaseCheck(None)
         self.assertFalse(check.missed(1000.0, ready_to_fly=False))
+
+    def test_first_readiness_after_deadline_cannot_authorize_release(self):
+        check = ReleaseCheck(40.0)
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "release-ready"
+            self.assertFalse(check.observe(38.9, False, report))
+            self.assertTrue(check.observe(39.8, True, report))
+            self.assertFalse(report.exists())
 
 
 class ModeHoldTest(unittest.TestCase):

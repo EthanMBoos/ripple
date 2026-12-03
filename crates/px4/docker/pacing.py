@@ -40,17 +40,24 @@ class ReleaseCheck:
     def __init__(self, release_s):
         self.release_s = release_s
         self.done = release_s is None
-        self.ready_seen = False
+        self.ready_since_s = None
         self.reported_s = None
 
     def missed(self, px4_s, ready_to_fly):
         """True once, if PX4 was not ready at or before release."""
-        if self.done or px4_s < self.release_s - MARGIN_S:
+        if self.done:
             return False
-        if not ready_to_fly and (not self.ready_seen or px4_s <= self.release_s):
+        deadline_s = self.release_s - MARGIN_S
+        if px4_s <= deadline_s:
+            if not ready_to_fly:
+                self.ready_since_s = None
+            elif self.ready_since_s is None:
+                self.ready_since_s = px4_s
+        if px4_s < deadline_s:
+            return False
+        if self.ready_since_s is None or (not ready_to_fly and px4_s <= self.release_s):
             self.done = True
             return True
-        self.ready_seen = True
         self.done = px4_s > self.release_s
         return False
 
@@ -59,10 +66,10 @@ class ReleaseCheck:
         if self.missed(px4_s, ready_to_fly):
             report.unlink(missing_ok=True)
             return True
-        if (self.ready_seen and not self.done and
+        if (not self.done and px4_s >= self.release_s - MARGIN_S and
                 (self.reported_s is None or px4_s > self.reported_s)):
             temporary = report.with_suffix(".tmp")
-            temporary.write_text(f"{px4_s}\n")
+            temporary.write_text(f"{self.ready_since_s} {px4_s}\n")
             temporary.replace(report)
             self.reported_s = px4_s
         return False

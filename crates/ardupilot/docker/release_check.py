@@ -16,17 +16,24 @@ class ReleaseCheck:
     def __init__(self, release_s):
         self.release_s = release_s
         self.done = release_s is None
-        self.ready_seen = False
+        self.ready_since_s = None
         self.reported_s = None
 
     def missed(self, ardupilot_s, ready_to_fly):
         """True once, if ArduPlane was not ready at or before release."""
-        if self.done or ardupilot_s < self.release_s - MARGIN_S:
+        if self.done:
             return False
-        if not ready_to_fly and (not self.ready_seen or ardupilot_s <= self.release_s):
+        deadline_s = self.release_s - MARGIN_S
+        if ardupilot_s <= deadline_s:
+            if not ready_to_fly:
+                self.ready_since_s = None
+            elif self.ready_since_s is None:
+                self.ready_since_s = ardupilot_s
+        if ardupilot_s < deadline_s:
+            return False
+        if self.ready_since_s is None or (not ready_to_fly and ardupilot_s <= self.release_s):
             self.done = True
             return True
-        self.ready_seen = True
         self.done = ardupilot_s > self.release_s
         return False
 
@@ -35,10 +42,10 @@ class ReleaseCheck:
         if self.missed(ardupilot_s, ready_to_fly):
             report.unlink(missing_ok=True)
             return True
-        if (self.ready_seen and not self.done and
+        if (not self.done and ardupilot_s >= self.release_s - MARGIN_S and
                 (self.reported_s is None or ardupilot_s > self.reported_s)):
             temporary = report.with_suffix(".tmp")
-            temporary.write_text(f"{ardupilot_s}\n")
+            temporary.write_text(f"{self.ready_since_s} {ardupilot_s}\n")
             temporary.replace(report)
             self.reported_s = ardupilot_s
         return False

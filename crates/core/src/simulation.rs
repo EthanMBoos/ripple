@@ -167,6 +167,7 @@ impl Simulation {
             end_conditions,
             finished: false,
             perfect_contacts: PerfectContacts {
+                truth: Vec::new(),
                 detections: DetectionList::from([]),
                 tracks: TrackList::from([]),
             },
@@ -581,6 +582,7 @@ fn perfect_contacts(snapshot: &[EntitySnapshot], sampled_at_s: f64) -> PerfectCo
         })
         .collect();
     PerfectContacts {
+        truth: snapshot.to_vec(),
         detections: detections.into(),
         tracks: tracks.into(),
     }

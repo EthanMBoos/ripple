@@ -35,6 +35,10 @@ impl Sensor for NoisyContacts {
         Self { noise: *noise }
     }
 
+    fn initialize(&mut self, context: &mut SensorContext) -> Result<()> {
+        self.step(context)
+    }
+
     fn step(&mut self, context: &mut SensorContext) -> Result<()> {
         // Every other live entity, however far: an ideal sensor. A
         // range-limited one should ask `contacts_truth.within` so the grid

@@ -252,10 +252,10 @@ impl Localization for PositionKalman {
   `GaussianState`, `updated_at_s`, and an `existence_probability`. Autonomy
   reads them through `KnownTracks`, which hides the entity's own track:
   `iter()`, `get(id)` by identity, and `within(position, range)`.
-- **Startup.** Estimators initialize from one perfect measurement of the
-  whole starting population, before any controller or autonomy, so decisions
-  see belief from their first call. An entity that spawns later starts from
-  the latest perfect measurement.
+- **Startup.** Sensors can publish startup readings from their own state and
+  a shared snapshot of the starting population. Estimators initialize from
+  those readings or the perfect measurement, before any controller or
+  autonomy. An entity that spawns later uses the latest shared snapshot.
 - Estimators reject `loop_rate_hz`: a skipped tick would lose a reading or a
   command. Do expensive work less often inside `step` instead.
 

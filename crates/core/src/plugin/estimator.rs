@@ -191,6 +191,7 @@ pub struct Inputs<'a> {
 /// per entity would cost the population squared every tick for the same
 /// zeros.
 pub struct PerfectContacts {
+    pub(crate) truth: Vec<EntitySnapshot>,
     pub(crate) detections: DetectionList,
     pub(crate) tracks: TrackList,
 }

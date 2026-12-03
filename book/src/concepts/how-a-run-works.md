@@ -26,6 +26,10 @@ Because each phase finishes before the next starts, everything in a phase sees
 the same state of the world. That is why output is byte-identical with
 recording on or off.
 
+When the time limit is enabled and `start_s` equals `end_s`, the run still
+initializes the world and starting entities. It emits that settled state as
+its terminal frame without advancing a tick.
+
 ## What runs in each phase
 
 Each agent, called an *entity*, carries a stack of plugins. World plugins act

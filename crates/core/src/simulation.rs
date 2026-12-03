@@ -201,6 +201,9 @@ impl Simulation {
         simulation.start_entities()?;
         simulation.time_s = simulation.config.run.start_s;
         simulation.tick = 0;
+        if simulation.end_conditions.time && simulation.time_s == simulation.config.run.end_s {
+            simulation.termination = Some(TerminationReason::TimeLimit);
+        }
         Ok(simulation)
     }
 

@@ -377,7 +377,7 @@ fn deliver_scheduled(phase: &mut DeliveryPhase<'_, '_>, mailboxes: &mut [Mailbox
 }
 
 impl DeliveryPhase<'_, '_> {
-    /// Schedules the link's message for `delay_s` after now.
+    /// Schedules the link from the send time, or for this phase if immediate.
     fn schedule(
         &mut self,
         link: &Transmission<'_>,
@@ -389,7 +389,11 @@ impl DeliveryPhase<'_, '_> {
         if !(delay_s.is_finite() && delay_s >= 0.0) {
             bail!("network delay must be finite and nonnegative");
         }
-        let delivered_at_s = self.time.time_s + delay_s;
+        let delivered_at_s = if 0.0 >= delay_s {
+            self.time.time_s
+        } else {
+            publication.sent_at_s + delay_s
+        };
         if !delivered_at_s.is_finite() {
             bail!("network delivery time overflow");
         }
@@ -411,15 +415,21 @@ impl DeliveryPhase<'_, '_> {
         Ok(())
     }
     /// Delivers one scheduled message when its time has come, onto the
-    /// receiver's queue for its channel, stamped with this phase's time; a
-    /// message not yet due goes back on the schedule.
+    /// receiver's queue for its channel. A substep can publish after this
+    /// phase's time; even an immediate delivery cannot precede that send.
+    /// A message not yet due goes back on the schedule.
     fn deliver(&mut self, mut message: ScheduledMessage, receiver: &mut Messages)
         ensures proof::delivered(old(self), final(self), &message, old(receiver), final(receiver))
     {
         if message.envelope.delivered_at_s <= self.time.time_s + 1e-12 {
-            message.envelope.delivered_at_s = self.time.time_s;
+            let sent_at_s = message.envelope.sent_at_s;
+            message.envelope.delivered_at_s = if self.time.time_s >= sent_at_s {
+                self.time.time_s
+            } else {
+                sent_at_s
+            };
             if let Some(trace) = &mut *self.trace {
-                trace.delivered(self.time.time_s, &message);
+                trace.delivered(message.envelope.delivered_at_s, &message);
             }
             receiver.enqueue(message.channel, message.envelope);
         } else {
@@ -531,6 +541,41 @@ mod tests {
         assert_eq!(received.len(), 1);
         assert_eq!(received[0].sent_at_s, 0.0);
         assert_eq!(received[0].delivered_at_s, 0.3);
+        Ok(())
+    }
+
+    #[test]
+    fn routing_respects_publish_times_on_either_side_of_the_tick() -> Result<()> {
+        // The network can see a motion-substep publication from later in
+        // its tick, or an after-network publication from the preceding tick.
+        for (sent_s, first_phase_s, delay_s, delivered_s) in [
+            (0.5, 0.0, 0.0, 0.5),
+            (0.5, 0.0, 0.75, 2.0),
+            (0.0, 1.0, 0.75, 1.0),
+        ] {
+            let mut mailboxes = TestMailboxes::new()?;
+            mailboxes.sender.time_s = sent_s;
+            mailboxes.sender.publish("test", "sample", 5_i32)?;
+            let mut receipts = Vec::new();
+            for time_s in [first_phase_s, first_phase_s + 1.0, first_phase_s + 2.0] {
+                mailboxes.phase(time_s, |context| {
+                    context.route(|_, _| Ok(Delivery::After { delay_s }))
+                })?;
+                for message in mailboxes.other_entity.receive::<i32>("test", "sample")? {
+                    receipts.push((time_s, message.sent_at_s, message.delivered_at_s));
+                }
+            }
+            let expected_phase_s = if delay_s == 0.0 {
+                first_phase_s
+            } else {
+                delivered_s
+            };
+            assert_eq!(
+                receipts,
+                [(expected_phase_s, sent_s, delivered_s)],
+                "sent at {sent_s}, first phase {first_phase_s}, delay {delay_s}"
+            );
+        }
         Ok(())
     }
 

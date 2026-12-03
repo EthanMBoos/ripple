@@ -569,12 +569,14 @@ impl FixedWingConfig {
             force_n = Vec3::zeros();
         }
         force_n.x += catapult_force_n;
-        // Newton: a = F / m. The angle of attack's rate follows from the
-        // body's acceleration, so the aerodynamic moment comes after the
-        // force.
+        // Newton: a = F / m. Uniform wind is fixed in the world frame,
+        // but rotates with the rest of the air-relative velocity in body
+        // coordinates. Use that velocity for the angle-of-attack rate.
         let acceleration = force_n / m;
-        let alpha_dot_radps =
-            aerodynamics::alpha_dot_radps(air_velocity_frd_mps, v.cross(&omega) + acceleration);
+        let alpha_dot_radps = aerodynamics::alpha_dot_radps(
+            air_velocity_frd_mps,
+            air_velocity_frd_mps.cross(&omega) + acceleration,
+        );
         let mut moment_nm = self.aerodynamics.moment(
             air_velocity_frd_mps,
             omega,
@@ -864,12 +866,19 @@ mod tests {
 
     #[test]
     fn flight_in_wind_is_flight_in_still_air_carried_by_the_wind() -> anyhow::Result<()> {
+        check_wind_advection("a4d", 120.0, 200)?;
+        // Check the initial pitch response without accumulating RK4 error
+        // from transforming the wind through many changing body frames.
+        check_wind_advection("rascal", 20.0, 20)
+    }
+
+    fn check_wind_advection(airframe: &str, airspeed_mps: f64, steps: u32) -> anyhow::Result<()> {
         // Airspeed is velocity minus wind, so an aircraft flying at v + w in wind
         // w feels exactly the air an aircraft at v feels in still air.
         let wind_mps = Vector3::new(-3.0, 2.0, 0.5);
         let aircraft = |wind: Vector3<f64>| -> anyhow::Result<FixedWing6Dof> {
             let params = PluginParams::yaml(&format!(
-                "{{airframe: a4d, wind_mps: [{:?}, {:?}, {:?}]}}",
+                "{{airframe: {airframe}, wind_mps: [{:?}, {:?}, {:?}]}}",
                 wind.x, wind.y, wind.z
             ));
             Ok(FixedWing6Dof::new(&FixedWing6Dof::configure(&params)?))
@@ -877,7 +886,7 @@ mod tests {
         let (mut still, mut windy) = (aircraft(Vector3::zeros())?, aircraft(wind_mps)?);
         let start = KinematicState {
             position_world_m: Vector3::new(0.0, 0.0, 3000.0),
-            velocity_world_mps: Vector3::new(120.0, 0.0, 0.0),
+            velocity_world_mps: Vector3::new(airspeed_mps, 0.0, 0.0),
             ..KinematicState::default()
         };
         let (mut still_truth, mut windy_truth) = (start, start);
@@ -890,14 +899,17 @@ mod tests {
             wheel_rad: 0.0,
         };
         let dt_s = 0.01;
-        for step in 0..200 {
-            let time_s = step as f64 * dt_s;
+        for step in 0..steps {
+            let time_s = f64::from(step) * dt_s;
             still.integrate(&mut still_truth, control, None, time_s, dt_s)?;
             windy.integrate(&mut windy_truth, control, None, time_s, dt_s)?;
         }
-        let carried_m = wind_mps * 2.0;
+        let carried_m = wind_mps * (f64::from(steps) * dt_s);
         let offset_m = windy_truth.position_world_m - still_truth.position_world_m;
-        assert!((offset_m - carried_m).norm() < 1e-9, "{offset_m:?}");
+        assert!(
+            (offset_m - carried_m).norm() < 1e-9,
+            "{airframe}: {offset_m:?}"
+        );
         let relative_mps = windy_truth.velocity_world_mps - still_truth.velocity_world_mps;
         assert!((relative_mps - wind_mps).norm() < 1e-9, "{relative_mps:?}");
         let (a, b) = (

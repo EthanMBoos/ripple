@@ -11,12 +11,10 @@
 //! from a hub in an outage. Per hub, numbered `hub_001` on: its sites'
 //! requests, on time, late and undelivered, and the relocations and stock
 //! flights it gave and got, so a day's losses can be laid against the hubs
-//! that donated. Only flights sent after an event started count
-//! against it: a vehicle already in the air when a closure begins cannot be
-//! called back, so its seconds inside are nobody's decision. A delivery whose
-//! flight broke a rule does not count as delivered (`delivered_in_breach`),
-//! so obeying the rules is never a loss on the score. Orders and calls are
-//! counted with their outcomes.
+//! that donated. An active closure applies to flights already under way as
+//! well as to new flights. A delivery does not count (`delivered_in_breach`)
+//! if its flight broke a rule, including on the return leg. Orders and calls
+//! are counted with their outcomes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,6 +56,8 @@ pub struct DeliveryScore {
     requests: BTreeMap<i32, Request>,
     /// First delivery of each request: time and skill.
     delivered: BTreeMap<i32, (f64, SkillName)>,
+    /// Credited drop-off on a vehicle's current flight, until the next sortie.
+    active_deliveries: BTreeMap<i32, i32>,
     /// Requests whose delivery flight broke a rule; they count as undelivered.
     voided: BTreeSet<i32>,
     /// Vehicles that broke a rule on their current flight.
@@ -67,8 +67,6 @@ pub struct DeliveryScore {
     missed: BTreeMap<i32, Missed>,
     events: Vec<Event>,
     fleet: BTreeMap<i32, Status>,
-    /// When each vehicle was last sent out, on a delivery or a relocation.
-    sent_s: BTreeMap<i32, f64>,
     counts: BTreeMap<String, f64>,
     /// Vehicle-seconds inside each event's area, by event kind.
     area_breach_s: BTreeMap<EventKind, f64>,
@@ -93,13 +91,13 @@ impl Metrics for DeliveryScore {
             trauma_weight: config.trauma_weight,
             requests: BTreeMap::new(),
             delivered: BTreeMap::new(),
+            active_deliveries: BTreeMap::new(),
             voided: BTreeSet::new(),
             breached: BTreeSet::new(),
             lent: BTreeSet::new(),
             missed: BTreeMap::new(),
             events: Vec::new(),
             fleet: BTreeMap::new(),
-            sent_s: BTreeMap::new(),
             counts: BTreeMap::new(),
             area_breach_s: BTreeMap::new(),
         }
@@ -143,11 +141,11 @@ impl Metrics for DeliveryScore {
         self.read_statuses(context)?;
         self.read_assignments(context)?;
         self.read_relocations(context)?;
+        self.measure_area_breaches(context);
         self.read_deliveries(context)?;
         self.read_misses(context)?;
         self.read_orders(context)?;
         self.read_calls(context)?;
-        self.measure_area_breaches(context);
         Ok(Update::Applied)
     }
 
@@ -178,6 +176,14 @@ impl Metrics for DeliveryScore {
             add(format!("{}_on_time", urgency.as_str()), 0.0);
         }
         for request in self.requests.values() {
+            if self.lent.contains(&request.id)
+                && let Some((delivered_s, _)) = self.delivered.get(&request.id)
+            {
+                add("lent_deliveries".into(), 1.0);
+                if *delivered_s <= request.deadline_s {
+                    add("lent_on_time".into(), 1.0);
+                }
+            }
             if request.kind == RequestKind::Transfer {
                 add("transfers".into(), 1.0);
                 if self.delivered.contains_key(&request.id) {
@@ -323,8 +329,8 @@ impl DeliveryScore {
                 count(&mut self.counts, "lent_flights", 1.0);
                 self.lent.insert(order.request_id);
             }
-            self.sent_s.insert(order.vehicle_id, message.sent_at_s);
             self.breached.remove(&order.vehicle_id);
+            self.active_deliveries.remove(&order.vehicle_id);
             for event in self.events.iter().filter(|e| e.active(message.sent_at_s)) {
                 match event.kind {
                     EventKind::Weather
@@ -351,9 +357,8 @@ impl DeliveryScore {
             .messages
             .receive::<Relocate>("GlobalNetwork", RELOCATE_TOPIC)?
         {
-            self.sent_s
-                .insert(message.value.vehicle_id, message.sent_at_s);
             self.breached.remove(&message.value.vehicle_id);
+            self.active_deliveries.remove(&message.value.vehicle_id);
             count(&mut self.counts, "relocations", 1.0);
         }
         Ok(())
@@ -394,16 +399,8 @@ impl DeliveryScore {
             } else {
                 self.delivered
                     .insert(delivery.request_id, (delivery.time_s, delivery.skill));
-                if self.lent.contains(&delivery.request_id) {
-                    count(&mut self.counts, "lent_deliveries", 1.0);
-                    if self
-                        .requests
-                        .get(&delivery.request_id)
-                        .is_some_and(|r| delivery.time_s <= r.deadline_s)
-                    {
-                        count(&mut self.counts, "lent_on_time", 1.0);
-                    }
-                }
+                self.active_deliveries
+                    .insert(delivery.vehicle_id, delivery.request_id);
             }
         }
         Ok(())
@@ -500,8 +497,8 @@ impl DeliveryScore {
         Ok(())
     }
 
-    /// Vehicle-seconds inside each closed area over this tick, from truth,
-    /// counting only vehicles sent after the event began.
+    /// Vehicle-seconds inside an active closed area, from the truth positions
+    /// of vehicles in flight, regardless of when they were dispatched.
     fn measure_area_breaches(&mut self, context: &WorldContext) {
         let now_s = context.time.time_s;
         let dt_s = context.time.dt_s;
@@ -511,17 +508,24 @@ impl DeliveryScore {
             };
             let mut inside = 0;
             for entity in context.contacts_truth.iter() {
-                let sent_after_closure = self
-                    .sent_s
-                    .get(&entity.id)
-                    .is_some_and(|sent_s| *sent_s >= event.at_s());
+                let in_flight = self.fleet.get(&entity.id).is_some_and(|status| {
+                    matches!(
+                        status.phase,
+                        Phase::Outbound | Phase::Returning | Phase::Relocating
+                    )
+                });
                 if entity.active
                     && entity.team_id == self.team
-                    && sent_after_closure
+                    && in_flight
                     && area.contains(entity.truth.position_world_m)
                 {
                     inside += 1;
                     self.breached.insert(entity.id);
+                    if let Some(request) = self.active_deliveries.remove(&entity.id) {
+                        self.delivered.remove(&request);
+                        self.voided.insert(request);
+                        count(&mut self.counts, "delivered_in_breach", 1.0);
+                    }
                 }
             }
             if inside > 0 {

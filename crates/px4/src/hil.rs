@@ -236,7 +236,11 @@ pub struct Link {
 impl Link {
     /// Wait up to `timeout` for PX4 to connect to `listener`, which must be
     /// non-blocking.
-    pub fn accept(listener: &TcpListener, timeout: Duration) -> Result<Self> {
+    pub fn accept(
+        listener: &TcpListener,
+        timeout: Duration,
+        write_timeout: Duration,
+    ) -> Result<Self> {
         let deadline = Instant::now() + timeout;
         let stream = loop {
             match listener.accept() {
@@ -256,6 +260,7 @@ impl Link {
         };
         stream.set_nonblocking(false)?;
         stream.set_nodelay(true)?;
+        stream.set_write_timeout(Some(write_timeout))?;
         let (sender, inbox) = mpsc::channel();
         let mut reader = MavlinkReader::new(stream.try_clone()?);
         thread::spawn(move || {

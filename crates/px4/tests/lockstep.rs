@@ -42,7 +42,7 @@ fn controls(time_usec: u64, throttle: f32) -> MavMessage {
 /// sensor messages, boots in silence for `BOOT_TICKS` messages, then answers
 /// each one with the given throttle. Returns the sensor messages received, in
 /// order, once the bridge closes the connection.
-fn fake_px4(port: u16, throttle: f32) -> thread::JoinHandle<Result<Vec<HIL_SENSOR_DATA>>> {
+fn fake_px4(port: u16, throttle: Option<f32>) -> thread::JoinHandle<Result<Vec<HIL_SENSOR_DATA>>> {
     thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut stream = loop {
@@ -85,17 +85,23 @@ fn fake_px4(port: u16, throttle: f32) -> thread::JoinHandle<Result<Vec<HIL_SENSO
             };
             let time_usec = sensor.time_usec;
             sensors.push(sensor);
-            if sensors.len() <= BOOT_TICKS {
-                continue;
+            if let Some(throttle) = throttle
+                && sensors.len() > BOOT_TICKS
+            {
+                send(&mut stream, &controls(time_usec, throttle))?;
             }
-            send(&mut stream, &controls(time_usec, throttle))?;
         }
     })
 }
 
 /// Load a SITL mission with test settings: no hold, starting at 20 m/s, short
 /// timeouts, and each named aircraft's bridge on the given port.
-fn simulation(mission: &str, aircraft: &[(&str, u16)], end_s: f64) -> Result<Simulation> {
+fn simulation(
+    mission: &str,
+    aircraft: &[(&str, u16)],
+    end_s: f64,
+    first_frame_timeout_s: f64,
+) -> Result<Simulation> {
     let crate_folder = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut registry = PluginRegistry::with_builtins();
     sitl::register(&mut registry)?;
@@ -110,7 +116,10 @@ fn simulation(mission: &str, aircraft: &[(&str, u16)], end_s: f64) -> Result<Sim
         params.extend([
             (format!("{bridge}.port"), port.to_string()),
             (format!("{bridge}.frame_timeout_s"), "1.5".into()),
-            (format!("{bridge}.first_frame_timeout_s"), "5".into()),
+            (
+                format!("{bridge}.first_frame_timeout_s"),
+                first_frame_timeout_s.to_string(),
+            ),
             // No hold: these tests check the exchange and the physics from tick one.
             (
                 format!("{entity}.motion_model.FixedWing6DOF.enable_launcher"),
@@ -129,7 +138,7 @@ fn simulation(mission: &str, aircraft: &[(&str, u16)], end_s: f64) -> Result<Sim
 
 /// Run the one-aircraft mission to its end.
 fn run(port: u16, end_s: f64) -> Result<()> {
-    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], end_s)?;
+    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], end_s, 5.0)?;
     while simulation.step()?.is_some() {}
     Ok(())
 }
@@ -141,7 +150,7 @@ fn times_s(sensors: &[HIL_SENSOR_DATA]) -> Vec<f64> {
 #[test]
 fn one_sensor_message_per_tick_with_increasing_times() -> Result<()> {
     let port = free_port()?;
-    let px4 = fake_px4(port, 0.5);
+    let px4 = fake_px4(port, Some(0.5));
     run(port, 1.0)?;
     let sensors = px4.join().unwrap()?;
     let times = times_s(&sensors);
@@ -159,7 +168,7 @@ fn one_sensor_message_per_tick_with_increasing_times() -> Result<()> {
 #[test]
 fn the_bridge_free_wheels_while_px4_boots_then_applies_its_controls() -> Result<()> {
     let port = free_port()?;
-    let px4 = fake_px4(port, 1.0);
+    let px4 = fake_px4(port, Some(1.0));
     run(port, 1.0)?;
     let sensors = px4.join().unwrap()?;
     // Unanswered, the bridge holds zero throttle: only drag, so the aircraft
@@ -191,10 +200,10 @@ fn the_bridge_free_wheels_while_px4_boots_then_applies_its_controls() -> Result<
 fn two_aircraft_share_one_clock_and_keep_their_own_controls() -> Result<()> {
     let (port_a, port_b) = (free_port()?, free_port()?);
     // Aircraft A at full throttle, B at idle.
-    let px4_a = fake_px4(port_a, 1.0);
-    let px4_b = fake_px4(port_b, 0.0);
+    let px4_a = fake_px4(port_a, Some(1.0));
+    let px4_b = fake_px4(port_b, Some(0.0));
     let aircraft = [("rascal_a", port_a), ("rascal_b", port_b)];
-    let mut simulation = simulation("rascal-sitl-pair.yaml", &aircraft, 0.5)?;
+    let mut simulation = simulation("rascal-sitl-pair.yaml", &aircraft, 0.5, 5.0)?;
     while simulation.step()?.is_some() {}
     let (sensors_a, sensors_b) = (px4_a.join().unwrap()?, px4_b.join().unwrap()?);
 
@@ -208,5 +217,38 @@ fn two_aircraft_share_one_clock_and_keep_their_own_controls() -> Result<()> {
         .expect("A's throttle was never applied");
     assert!(sensors_a[first_thrust..].iter().all(|a| a.xacc > 1.0));
     assert!(sensors_b.iter().all(|b| b.xacc < 0.0));
+    Ok(())
+}
+
+#[test]
+fn a_connected_peer_that_never_supplies_controls_cannot_finish_successfully() -> Result<()> {
+    let port = free_port()?;
+    let px4 = fake_px4(port, None);
+    let result = run(port, 0.1);
+    assert!(!px4.join().unwrap()?.is_empty());
+    let error = result.expect_err("a run must not succeed before the first actuator controls");
+    assert!(format!("{error:#}").contains("first controls"), "{error:#}");
+    Ok(())
+}
+
+#[test]
+fn a_silent_connected_peer_times_out_while_the_mission_is_running() -> Result<()> {
+    let port = free_port()?;
+    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], 10.0, 0.5)?;
+    let px4 = fake_px4(port, None);
+    // The first tick accepts the connection. Wait out the real startup
+    // deadline without advancing the simulation to its terminal tick.
+    assert!(simulation.step()?.is_some());
+    thread::sleep(Duration::from_millis(550));
+    let result = simulation.step();
+    drop(simulation);
+    assert!(!px4.join().unwrap()?.is_empty());
+    let Err(error) = result else {
+        panic!("the bridge kept stepping after the first-control deadline");
+    };
+    assert!(
+        format!("{error:#}").contains("within 0.5 s of connecting"),
+        "{error:#}"
+    );
     Ok(())
 }

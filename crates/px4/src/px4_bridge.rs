@@ -12,8 +12,9 @@
 //! first controls message arrives the bridge sends sensors without waiting
 //! and holds zero inputs (PX4 would otherwise never advance), and from then
 //! on it waits for exactly one controls message per tick, stamped with the
-//! time it answers. Silence for `frame_timeout_s`, or a controls message
-//! stamped later than the readings it answers, fails the run.
+//! time it answers. `first_frame_timeout_s` bounds startup silence after
+//! connection. Once in lockstep, silence for `frame_timeout_s`, or a controls
+//! message stamped later than the readings it answers, fails the run.
 //!
 //! Every phase waits for all entities, so N bridges keep N PX4s on one clock.
 //! Use no controller after it: its outputs are the motion model's inputs. It
@@ -22,7 +23,7 @@
 
 use std::collections::BTreeMap;
 use std::net::TcpListener;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use ripple_core::Vec3;
@@ -65,7 +66,7 @@ pub struct ControlMap {
 pub struct Px4BridgeConfig {
     /// TCP port this aircraft's PX4 connects to: 4560 plus its instance.
     port: u16,
-    /// Longest wait for PX4 to connect after the run starts.
+    /// Longest wait to connect, and then to receive first controls.
     first_frame_timeout_s: f64,
     /// Longest wait for each controls message once PX4 is answering.
     frame_timeout_s: f64,
@@ -155,6 +156,8 @@ pub struct Px4Bridge {
     noise_density: Noise,
     listener: Option<TcpListener>,
     link: Option<Link>,
+    /// Wall clock when the connection opened and PX4 can begin to boot.
+    connected_at: Option<Instant>,
     /// Set once PX4 has sent controls; before that the bridge free-wheels.
     lockstep: bool,
     /// Time stamp of the readings sent this tick, which the controls answer.
@@ -249,6 +252,7 @@ impl Autonomy for Px4Bridge {
             },
             listener: None,
             link: None,
+            connected_at: None,
             lockstep: false,
             sent_time_usec: 0,
             ticks: 0,
@@ -301,7 +305,12 @@ impl Autonomy for Px4Bridge {
                 .listener
                 .as_ref()
                 .context("Px4Bridge is not initialized")?;
-            self.link = Some(Link::accept(listener, self.first_frame_timeout)?);
+            self.link = Some(Link::accept(
+                listener,
+                self.first_frame_timeout,
+                self.frame_timeout,
+            )?);
+            self.connected_at = Some(Instant::now());
         }
         // Sensors run after autonomy, so the first tick has no sample yet and
         // only holds the inputs; PX4 gets its first readings next tick.
@@ -357,6 +366,15 @@ impl Autonomy for Px4Bridge {
                 rudder_rad: self.rudder.output(&controls),
                 wheel_rad: self.wheel.output(&controls),
             };
+        } else if self
+            .connected_at
+            .is_some_and(|started| started.elapsed() >= self.first_frame_timeout)
+        {
+            bail!(
+                "no first controls from PX4 on TCP port {} within {:.1} s of connecting",
+                self.port,
+                self.first_frame_timeout.as_secs_f64()
+            );
         }
 
         // 3. Motion inputs.
@@ -367,6 +385,11 @@ impl Autonomy for Px4Bridge {
         // Free the port now; the simulation keeps closed plugins until it is dropped.
         self.link = None;
         self.listener = None;
+        ensure!(
+            self.connected_at.is_none() || self.lockstep,
+            "run ended before first controls from PX4 on TCP port {}",
+            self.port
+        );
         Ok(())
     }
 }

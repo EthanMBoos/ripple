@@ -29,7 +29,10 @@ Ripple advances only when every aircraft's PX4 has answered, so all aircraft
 share one clock. Three things follow from that:
 
 - **A slow SITL slows the whole run.** A dead one fails it after 10 s with "no
-  controls from PX4 on TCP port …".
+  controls from PX4 on TCP port …" once in lockstep. During boot,
+  `first_frame_timeout_s` limits both the connection wait and the wait for
+  first controls after it connects. A run that ends with a connected peer
+  but no actuator response also fails.
 - **Runs do not repeat byte for byte.** PX4 boots on wall time while Ripple
   runs on, so its modules start at a slightly different simulated time each
   run and its estimator settles differently. The flights agree closely: three

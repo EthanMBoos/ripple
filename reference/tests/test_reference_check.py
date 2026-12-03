@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 import reference_check as check
 from tests.fixtures import scenario
+from tests.test_compare import write_ripple_run, write_run
 
 
 class ReferenceCheckTests(unittest.TestCase):
@@ -56,6 +57,26 @@ class ReferenceCheckTests(unittest.TestCase):
             directory = Path(directory)
             with self.assertRaises(FileNotFoundError):
                 check.same_outputs(directory, directory)
+
+    def test_matching_frames_do_not_certify_an_empty_trace(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cpp, rust = root / "cpp", root / "rust"
+            cpp_trace = root / "trace.jsonl"
+            write_run(cpp)
+            output = {"kind": "output", "plugin": "Straight", "port": "desired_speed",
+                      "value": 20.0}
+            for has_traces in (False, True):
+                with self.subTest(has_traces=has_traces):
+                    cpp_trace.write_text(json.dumps({**output, "t": 0.1, "id": 1}) + "\n"
+                                         if has_traces else "")
+                    write_ripple_run(rust, outputs=(
+                        {**output, "time_s": 0.1, "entity_id": 1},
+                    ) if has_traces else ())
+                    result = check.compare_case(cpp, cpp_trace, rust, rust, None)
+                    self.assertTrue(result["comparison"]["passed"])
+                    self.assertEqual(result["summary_agreement"], "agree")
+                    self.assertEqual(result["trace_comparison"]["passed"], has_traces)
 
     def test_event_difference_is_not_hidden_by_matching_frames(self):
         with tempfile.TemporaryDirectory() as directory:

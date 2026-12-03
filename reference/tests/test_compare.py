@@ -67,7 +67,7 @@ def summary_report(plugin, columns, teams):
 
 
 def write_ripple_run(path, position=0.0, scores=((-2, 0.0),), summary=None,
-                     group=(0, "test"), recipes=()):
+                     group=(0, "test"), recipes=(), outputs=()):
     """A tiny unchunked MCAP fixture for the comparison command. The summary is
     one metric plugin's (team, score) `scores`, unless `summary` gives the
     encoded reports. The one entity is described as `group` (index, label),
@@ -97,17 +97,18 @@ def write_ripple_run(path, position=0.0, scores=((-2, 0.0),), summary=None,
     entity = integer(1, 1) + message(2, state) + integer(3, 1)
     description = (integer(1, 1) + integer(2, -2) + integer(3, group[0])
                    + message(4, group[1].encode()) + message(5, b"aircraft"))
-    scenario = json.dumps({"entities": [{"label": "test"}],
+    scenario = json.dumps({"run": {"start_s": 0.0}, "entities": [{"label": "test"}],
                            "recipes": [{"label": label} for label in recipes]})
     metadata = string("ripple.run") + struct.pack("<I", len(string("scenario") + string(scenario)))
     metadata += string("scenario") + string(scenario)
     body = (record(1, string("") + string("test fixture"))
             + channel(1, "/entities") + channel(2, "/frames")
-            + channel(3, "/summary") + record(12, metadata)
+            + channel(3, "/summary") + channel(4, "/outputs") + record(12, metadata)
             + item(1, description) + item(2, double(1, 0.1) + message(2, entity))
             + item(3, summary if summary is not None else message(1, message(
                 1, b"metrics/SimpleCollisionMetrics:0") + b"".join(
                 message(3, integer(1, team) + double(2, score)) for team, score in scores)))
+            + b"".join(item(4, json.dumps(output).encode()) for output in outputs)
             + record(15, struct.pack("<I", 0))
             + record(2, struct.pack("<QQI", 0, 0, 0)))
     (path / "run.mcap").write_bytes(b"\x89MCAP0\r\n" + body + b"\x89MCAP0\r\n")

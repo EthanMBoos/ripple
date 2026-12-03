@@ -46,6 +46,7 @@ pub(crate) struct RunOptions {
     /// Save an optional Rerun recording alongside run.mcap.
     #[arg(long)]
     export_rrd: bool,
+    /// Maximum number of advancing simulation steps.
     #[arg(long, default_value_t = 1_000_000)]
     max_steps: usize,
     /// Record beliefs, readings, deliveries, and outputs in run.mcap.
@@ -238,6 +239,7 @@ pub fn run_scenario(
     let mut frame_index = 0;
     let step_result = (|| -> Result<()> {
         loop {
+            check_step_budget(&simulation, settings.max_steps)?;
             // The beliefs drawn with a frame are the ones the trace records
             // for it: taken inside the step, after the entities that start
             // this tick have initialized and before autonomy runs.
@@ -266,11 +268,6 @@ pub fn run_scenario(
                 }
             }
             frame_index += 1;
-            ensure!(
-                simulation.step_count() <= settings.max_steps,
-                "run exceeded {} steps",
-                settings.max_steps
-            );
         }
         Ok(())
     })();
@@ -290,6 +287,15 @@ pub fn run_scenario(
         output.display()
     );
     Ok(output)
+}
+
+pub(super) fn check_step_budget(simulation: &Simulation, max_steps: usize) -> Result<()> {
+    // Once terminated, step only emits the terminal frame (or returns None).
+    ensure!(
+        simulation.step_count() < max_steps || simulation.termination().is_some(),
+        "run exceeded {max_steps} steps"
+    );
+    Ok(())
 }
 
 /// Where a step's observations go: into the record with `--trace`, and the

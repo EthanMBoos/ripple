@@ -171,24 +171,27 @@ waypoints-point-agents: 20 cases in 4 jobs -> sweeps/waypoints-point-agents/run0
 ```
 
 A finished run never prompts anything: running the command again after a
-complete run starts the next number, as it always did. Three things refuse
-to resume, each naming `--new` as the way around:
+complete run starts the next number, as it always did. A resume refuses
+changed inputs or a running campaign:
 
 ```text
 waypoints-point-agents: run000 is unfinished, but missions/waypoints-point-agents.sweep.yaml changed since it started; use --new
+waypoints-point-agents: run000 is unfinished, but the base mission /project/missions/waypoints-point-agents.yaml changed since it started; use --new
 waypoints-point-agents: run000 is unfinished, but the ripple binary changed since it started; use --new
 waypoints-point-agents: run000 is already running (pid 48213); wait for it or stop it
 ```
 
-The first two keep rows from two versions of a file, or two builds, out of
-one results file, which is the one mistake nobody could see afterward. The
-third keeps two terminals from writing into one run.
+The input checks keep rows from different sweep files, base missions, terrain
+headers or height grids, or builds out of one results file. Keep any other
+inputs read by research plugins unchanged; the campaign cannot see them.
+The running-process check is intended to keep a second terminal from
+writing into an active run.
 
 ## What is in the run folder
 
 ```text
 sweeps/waypoints-point-agents/run000/
-  campaign.json    the sweep file and binary (with their hashes), the job count, the start time
+  campaign.json    the sweep file, base mission, and binary (with hashes), the job count, the start time
   logs/            one log per shard: a line per case with its time, kept across resumes as .1.log, .2.log
   shard-0000/      one shard's own sweep.json and results.jsonl
   shard-0001/

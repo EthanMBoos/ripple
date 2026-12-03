@@ -186,6 +186,7 @@ def main():
     start = None  # where the aircraft is held; route and target are relative to it
     run_dir = Path(os.environ.get("RUN_DIR", "/run/sitl"))
     run_dir.mkdir(parents=True, exist_ok=True)
+    release_report = run_dir / "release-ready"
     connection = mavutil.mavlink_connection(
         "udpin:0.0.0.0:14550", source_system=255, autoreconnect=False
     )
@@ -193,6 +194,7 @@ def main():
 
     mode, armed, gps_fix, ekf_flags, boot_s = "", False, 0, 0, 0.0
     announced = False
+    heartbeat_s = None
     disarmed_after_flight = False
     commands = CommandClock()
     try:
@@ -205,6 +207,7 @@ def main():
                     connection.target_component = message.get_srcComponent()
                     mode = mavutil.mode_string_v10(message)
                     armed = bool(message.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+                    heartbeat_s = boot_s
                     if boot_s == 0.0:
                         # Ask for telemetry until ArduPilot's clock arrives;
                         # every later command is paced by that clock.
@@ -221,9 +224,10 @@ def main():
                     # Arming failures and EKF messages show up here.
                     print("ardupilot:", message.text, flush=True)
 
-            ready_to_fly = armed and mode == mode_wanted
-            if release_check.missed(boot_s, ready_to_fly):
-                print(f"error: not armed in {mode_wanted} by the {release_s:g} s release "
+            ready_to_fly = (armed and mode == mode_wanted and heartbeat_s is not None
+                            and boot_s - heartbeat_s <= 2.0)
+            if release_check.observe(boot_s, ready_to_fly, release_report):
+                print(f"error: not ready to fly in {mode_wanted} for the {release_s:g} s release "
                       f"(mode {mode or 'unknown'}, armed {armed}, GPS fix {gps_fix}, "
                       f"EKF flags {ekf_flags})", flush=True)
                 return 1
@@ -277,6 +281,7 @@ def main():
                     send_guided_target(connection, *start, goto[0])
                     print(f"sent GUIDED target {goto[0]}", flush=True)
     finally:
+        release_report.unlink(missing_ok=True)
         if plane.poll() is None:
             plane.terminate()
             try:

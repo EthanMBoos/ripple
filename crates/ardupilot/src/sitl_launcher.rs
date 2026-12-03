@@ -19,7 +19,7 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use ripple_core::plugin::{MotionModel, PluginParams, motion::FixedWing6Dof};
 use ripple_core::{ScenarioConfig, Terrain};
-use sitl::{Container, Containers};
+use sitl::{Container, Containers, ReleaseGate};
 
 use crate::ardupilot_bridge::ArduPilotBridgeConfig;
 
@@ -34,6 +34,7 @@ struct Aircraft {
 
 pub struct SitlLauncher {
     _containers: Containers,
+    release_gates: Vec<ReleaseGate>,
 }
 
 impl SitlLauncher {
@@ -55,10 +56,14 @@ impl SitlLauncher {
         let home = format!("{latitude_deg},{longitude_deg},{altitude_m},0");
 
         let mut containers = Vec::new();
+        let mut release_gates = Vec::new();
         for (index, plane) in aircraft.iter().enumerate() {
             let port = plane.bridge.port();
             let directory = run_directory.join("sitl").join(port.to_string());
             fs::create_dir_all(&directory)?;
+            if let Some(release_s) = plane.release_s {
+                release_gates.push(ReleaseGate::new(release_s, &directory));
+            }
             // The mission's ArduPilot parameters, as a defaults file SITL
             // loads after rascal.parm (the folder is /run/sitl inside).
             let params: String = plane
@@ -117,7 +122,15 @@ impl SitlLauncher {
         let context = Path::new(env!("CARGO_MANIFEST_DIR")).join("docker");
         Ok(Self {
             _containers: Containers::start(IMAGE, &context, run_directory, containers)?,
+            release_gates,
         })
+    }
+
+    pub fn before_tick(&mut self, time_s: f64, dt_s: f64) -> Result<()> {
+        for release in &mut self.release_gates {
+            release.before_tick(time_s, dt_s)?;
+        }
+        Ok(())
     }
 }
 

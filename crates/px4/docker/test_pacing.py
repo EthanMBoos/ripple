@@ -1,3 +1,5 @@
+from pathlib import Path
+import tempfile
 import unittest
 
 from pacing import COMMAND_INTERVAL_S, MODE_HOLD_S, CommandClock, ModeHold, ReleaseCheck
@@ -27,6 +29,15 @@ class ReleaseCheckTest(unittest.TestCase):
         check = ReleaseCheck(40.0)
         self.assertTrue(check.missed(39.0, ready_to_fly=False))
         self.assertFalse(check.missed(39.5, ready_to_fly=False))
+
+    def test_disarming_after_the_deadline_but_before_release_is_a_miss(self):
+        check = ReleaseCheck(40.0)
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "release-ready"
+            self.assertFalse(check.observe(39.0, True, report))
+            self.assertEqual(float(report.read_text()), 39.0)
+            self.assertTrue(check.observe(39.5, False, report))
+            self.assertFalse(report.exists())
 
     def test_no_release_never_misses(self):
         check = ReleaseCheck(None)

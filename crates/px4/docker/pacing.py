@@ -5,6 +5,8 @@ python3 -m unittest discover -s crates/px4/docker
 The ArduPilot session has the first two classes (crates/ardupilot/docker).
 """
 
+from pathlib import Path
+
 # Seconds of PX4 time between commands.
 COMMAND_INTERVAL_S = 0.5
 
@@ -33,19 +35,37 @@ class CommandClock:
 
 
 class ReleaseCheck:
-    """Checked once, at the release time less the margin, by PX4's clock.
-    After that a disarm is normal: PX4 disarms itself after landing."""
+    """Require readiness from the deadline until release, by the SITL clock."""
 
     def __init__(self, release_s):
         self.release_s = release_s
         self.done = release_s is None
+        self.ready_seen = False
+        self.reported_s = None
 
     def missed(self, px4_s, ready_to_fly):
-        """True once, if PX4 was not ready to fly at the deadline."""
+        """True once, if PX4 was not ready at or before release."""
         if self.done or px4_s < self.release_s - MARGIN_S:
             return False
-        self.done = True
-        return not ready_to_fly
+        if not ready_to_fly and (not self.ready_seen or px4_s <= self.release_s):
+            self.done = True
+            return True
+        self.ready_seen = True
+        self.done = px4_s > self.release_s
+        return False
+
+    def observe(self, px4_s: float, ready_to_fly: bool, report: Path) -> bool:
+        """Publish a recent positive report for Ripple, or revoke it on failure."""
+        if self.missed(px4_s, ready_to_fly):
+            report.unlink(missing_ok=True)
+            return True
+        if (self.ready_seen and not self.done and
+                (self.reported_s is None or px4_s > self.reported_s)):
+            temporary = report.with_suffix(".tmp")
+            temporary.write_text(f"{px4_s}\n")
+            temporary.replace(report)
+            self.reported_s = px4_s
+        return False
 
 
 class ModeHold:

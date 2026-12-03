@@ -189,10 +189,10 @@ pub fn run_scenario(
     // when this function returns (crates/ardupilot/src/sitl_launcher.rs,
     // crates/px4/src/px4_launcher.rs).
     #[cfg(feature = "ardupilot")]
-    let _sitl =
+    let mut sitl =
         ardupilot::SitlLauncher::start(simulation.scenario(), simulation.terrain(), &output)?;
     #[cfg(feature = "px4")]
-    let _px4 = px4::Px4Launcher::start(simulation.scenario(), simulation.terrain(), &output)?;
+    let mut px4 = px4::Px4Launcher::start(simulation.scenario(), simulation.terrain(), &output)?;
     let mut viewer = if settings.export_rrd || settings.viewer {
         // Rerun streams need a recording ID, independent of the stable MCAP bytes.
         let recording_id = format!(
@@ -238,6 +238,15 @@ pub fn run_scenario(
     let mut frame_index = 0;
     let step_result = (|| -> Result<()> {
         loop {
+            #[cfg(any(feature = "ardupilot", feature = "px4"))]
+            if simulation.termination().is_none() {
+                let time_s = simulation.time_s();
+                let dt_s = simulation.scenario().run.dt_s;
+                #[cfg(feature = "ardupilot")]
+                sitl.before_tick(time_s, dt_s)?;
+                #[cfg(feature = "px4")]
+                px4.before_tick(time_s, dt_s)?;
+            }
             // The beliefs drawn with a frame are the ones the trace records
             // for it: taken inside the step, after the entities that start
             // this tick have initialized and before autonomy runs.

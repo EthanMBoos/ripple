@@ -184,7 +184,9 @@ def main():
     mission_uploaded = not waypoints
     position = None
     start = None  # where the aircraft is held; the route is relative to it
-    Path(os.environ.get("RUN_DIR", "/run/sitl")).mkdir(parents=True, exist_ok=True)
+    run_dir = Path(os.environ.get("RUN_DIR", "/run/sitl"))
+    run_dir.mkdir(parents=True, exist_ok=True)
+    release_report = run_dir / "release-ready"
     connection = mavutil.mavlink_connection(
         f"udpout:127.0.0.1:{18570 + instance}", source_system=255, autoreconnect=False
     )
@@ -193,6 +195,7 @@ def main():
     mode, armed, gps_fix, boot_s = "", False, 0, 0.0
     reported_mode = ""
     announced = False
+    heartbeat_s = None
     disarmed_after_flight = False
     commands = CommandClock()
     settling = ModeHold("STABILIZED")
@@ -215,6 +218,7 @@ def main():
                     connection.target_component = message.get_srcComponent()
                     mode = mavutil.interpret_px4_mode(message.base_mode, message.custom_mode)
                     armed = bool(message.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+                    heartbeat_s = boot_s
                     if mode != reported_mode:
                         # PX4 changes mode by itself: TAKEOFF becomes LOITER
                         # once the climb is done, and a landing ends in LOITER.
@@ -230,9 +234,10 @@ def main():
                     # Arming refusals and estimator messages show up here.
                     print("px4:", message.text, flush=True)
 
-            ready_to_fly = armed and (mode == mode_wanted or announced)
-            if release_check.missed(boot_s, ready_to_fly):
-                print(f"error: not armed in {mode_wanted} by the {release_s:g} s release "
+            ready_to_fly = (armed and mode == mode_wanted and heartbeat_s is not None
+                            and boot_s - heartbeat_s <= 2.0)
+            if release_check.observe(boot_s, ready_to_fly, release_report):
+                print(f"error: not ready to fly in {mode_wanted} for the {release_s:g} s release "
                       f"(mode {mode or 'unknown'}, armed {armed}, GPS fix {gps_fix})", flush=True)
                 return 1
 
@@ -269,6 +274,7 @@ def main():
                 print(f"armed in {mode}", flush=True)
                 announced = True
     finally:
+        release_report.unlink(missing_ok=True)
         if px4.poll() is None:
             px4.terminate()
             try:

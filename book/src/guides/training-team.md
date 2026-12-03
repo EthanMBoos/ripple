@@ -59,6 +59,10 @@ error.
 | `crates/learning/python/ripple_learning/team_vec_env.py` | `TeamVecEnv`: turns copies of the team into SB3's vector environment, one slot per agent |
 | `crates/learning/python/train_spread.py` | PPO training, a check on new episodes, and the ONNX export |
 
+Training uses the lower half of the 32-bit mission seeds. The trainer's
+evaluation resets use the upper half, so even the same Python reset seed
+cannot select a mission start that training used.
+
 One network for every agent is called parameter sharing. SB3 trains one agent
 at a time, so `TeamVecEnv` presents each agent of each team copy as a separate
 environment; every agent's experience trains the same network. The agents

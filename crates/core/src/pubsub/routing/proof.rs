@@ -38,6 +38,7 @@ pub broadcast group routing_facts {
     crate::pubsub::messages::proof::axioms::channel_obeys_cmp,
     crate::pubsub::messages::proof::axioms::endpoint_obeys_cmp,
     axioms::time_add_is_ieee,
+    axioms::send_add_is_ieee,
     axioms::delivery_le_is_ieee,
     axioms::ge_is_ieee,
     slice_len_bounded,
@@ -329,7 +330,7 @@ pub open(crate) spec fn link_for(link: Transmission, sender: &MessageEndpoint, r
 
 /// One link offered: the subscriber expects the publication's type, the
 /// network decided the link, and an accepted link scheduled its message
-/// `delay_s` after now.
+/// according to that delay and the publication's send time.
 pub open(crate) spec fn link_offered(sender: &MessageEndpoint, publication: &Publication, sequence: nat, receiver: (usize, MessageType), mailboxes: Seq<Mailbox>, time: StepTime, random: &PluginRandom, before: Seq<ScheduledMessage>, after: Seq<ScheduledMessage>) -> bool {
     &&& receiver.0 < mailboxes.len()
     &&& receiver.1 == payload_type(publication.payload)
@@ -339,8 +340,9 @@ pub open(crate) spec fn link_offered(sender: &MessageEndpoint, publication: &Pub
         &&& match decision {
             Delivery::Drop => after == before,
             Delivery::After { delay_s } => {
-                &&& crate::proof::is_finite(delay_s) && delay_s >= 0.0f64 && crate::proof::is_finite(time.time_s + delay_s)
-                &&& after == before.push(scheduled_message(&link, publication, time.time_s + delay_s))
+                let delivered_at_s = scheduled_time(time, publication, delay_s);
+                &&& crate::proof::is_finite(delay_s) && delay_s >= 0.0f64 && crate::proof::is_finite(delivered_at_s)
+                &&& after == before.push(scheduled_message(&link, publication, delivered_at_s))
             }
         }
     }
@@ -651,12 +653,17 @@ pub open(crate) spec fn scheduled_message(link: &Transmission, publication: &Pub
     }
 }
 
+/// A positive delay starts at publication; zero delay is due in this phase.
+pub open(crate) spec fn scheduled_time(time: StepTime, publication: &Publication, delay_s: f64) -> f64 {
+    if 0.0f64 >= delay_s { time.time_s } else { publication.sent_at_s + delay_s }
+}
+
 /// `schedule` returned Ok exactly when the delay is finite and nonnegative and
 /// the delivery time it gives is finite; then one message was scheduled for the
-/// link, due `delay_s` after now, and otherwise nothing was.
+/// link, and otherwise nothing was.
 #[verifier::prophetic]
 pub open(crate) spec fn scheduled(before: &DeliveryPhase, after: &DeliveryPhase, link: &Transmission, publication: &Publication, delay_s: f64, r: &anyhow::Result<()>) -> bool {
-    let delivered_at_s = before.time.time_s + delay_s;
+    let delivered_at_s = scheduled_time(before.time, publication, delay_s);
     let valid = crate::proof::is_finite(delay_s) && delay_s >= 0.0f64 && crate::proof::is_finite(delivered_at_s);
     &&& same_phase(before, after)
     &&& (r is Ok) == valid
@@ -669,12 +676,13 @@ pub open(crate) spec fn due(message: &ScheduledMessage, time: StepTime) -> bool 
     message.envelope.delivered_at_s <= time.time_s + 1e-12f64
 }
 
-/// The envelope stamped with its actual delivery time.
+/// The envelope stamped with its delivery time, never before the send time.
 pub open(crate) spec fn stamped(envelope: Envelope, time_s: f64) -> Envelope {
-    Envelope { delivered_at_s: time_s, ..envelope }
+    let delivered_at_s = if time_s >= envelope.sent_at_s { time_s } else { envelope.sent_at_s };
+    Envelope { delivered_at_s, ..envelope }
 }
 
-/// `deliver` put a due message's envelope, stamped with now, on the receiver's
+/// `deliver` put a due message's stamped envelope on the receiver's
 /// queue for its channel and nothing else, and left the schedule as it was; it
 /// put a message not yet due back on the schedule and left the receiver as it was.
 #[verifier::prophetic]
@@ -690,7 +698,7 @@ pub open(crate) spec fn delivered(before: &DeliveryPhase, after: &DeliveryPhase,
 /// asked about each link, and which float operations routing uses.
 pub mod axioms {
     #[cfg(verus_only)]
-    use super::super::{Delivery, NetworkTrace, PluginRandom, ScheduledMessage, StepTime, Transmission};
+    use super::super::{Delivery, NetworkTrace, PluginRandom, Publication, ScheduledMessage, StepTime, Transmission};
     #[cfg(verus_only)]
     use crate::pubsub::messages::Payload;
     use vstd::prelude::*;
@@ -735,6 +743,13 @@ pub mod axioms {
     pub broadcast proof fn time_add_is_ieee(time: StepTime, b: f64, o: f64)
         requires #[trigger] add_ensures(time.time_s, b, o)
         ensures o == time.time_s + b
+    {}
+
+    /// Trusted: adding a delay to a publication's send time is IEEE addition.
+    #[verifier::external_body]
+    pub broadcast proof fn send_add_is_ieee(publication: Publication, b: f64, o: f64)
+        requires #[trigger] add_ensures(publication.sent_at_s, b, o)
+        ensures o == publication.sent_at_s + b
     {}
 
     /// Trusted: comparing a scheduled message's delivery time is IEEE

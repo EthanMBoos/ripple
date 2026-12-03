@@ -176,8 +176,17 @@ FAULTS = [
           "        if true {\n",
           "proof"),
     Fault("a delivered message keeps its scheduled time", "pubsub/routing.rs",
-          "            message.envelope.delivered_at_s = self.time.time_s;\n",
+          "            let sent_at_s = message.envelope.sent_at_s;\n"
+          "            message.envelope.delivered_at_s = if self.time.time_s >= sent_at_s {\n"
+          "                self.time.time_s\n"
+          "            } else {\n"
+          "                sent_at_s\n"
+          "            };\n",
           "",
+          "proof"),
+    Fault("a positive delay starts at routing instead of publication", "pubsub/routing.rs",
+          "            publication.sent_at_s + delay_s\n",
+          "            self.time.time_s + delay_s\n",
           "proof"),
     Fault("a due message stays on the schedule", "pubsub/routing.rs",
           "            receiver.enqueue(message.channel, message.envelope);\n",

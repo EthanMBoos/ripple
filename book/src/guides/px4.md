@@ -148,7 +148,7 @@ FixedWing6DOF's launcher, as the ArduPilot ones do.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| FixedWing6DOF `launch_at_s` | 40 | Release time, s. PX4 must be armed in its mode 1 s before, or the run fails and prints why. |
+| FixedWing6DOF `launch_at_s` | 40 | Release time, s. PX4 must report readiness in its mode from 1 s before release; Ripple fails before the release tick if that report is missing or stale. |
 | FixedWing6DOF `launch_speed_mps`, `launch_acceleration_mps2` | 20, 20 | Catapult to 20 m/s at 20 m/s² (1 s) |
 | `position_m` | [0, 0, 200] | Start position, m. With height 0 the aircraft sits on the ground. |
 | `wind_mps` on `SitlState` and FixedWing6DOF | [0, 0, 0] | Wind, m/s, `[east, north, up]` |

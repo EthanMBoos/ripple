@@ -21,7 +21,7 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use ripple_core::plugin::{MotionModel, PluginParams, motion::FixedWing6Dof};
 use ripple_core::{ScenarioConfig, Terrain};
-use sitl::{Container, Containers};
+use sitl::{Container, Containers, ReleaseGate};
 
 use crate::px4_bridge::Px4BridgeConfig;
 
@@ -38,6 +38,7 @@ struct Aircraft {
 
 pub struct Px4Launcher {
     _containers: Containers,
+    release_gates: Vec<ReleaseGate>,
 }
 
 impl Px4Launcher {
@@ -58,6 +59,7 @@ impl Px4Launcher {
         let home = sitl::home(terrain);
 
         let mut containers = Vec::new();
+        let mut release_gates = Vec::new();
         for plane in &aircraft {
             let port = plane.bridge.port();
             let bridge_home = plane.bridge.home();
@@ -71,6 +73,9 @@ impl Px4Launcher {
             let instance = port - FIRST_PORT;
             let directory = run_directory.join("sitl").join(port.to_string());
             fs::create_dir_all(&directory)?;
+            if let Some(release_s) = plane.release_s {
+                release_gates.push(ReleaseGate::new(release_s, &directory));
+            }
             let waypoints_m = plane
                 .bridge
                 .waypoints_m
@@ -135,7 +140,15 @@ impl Px4Launcher {
         let context = Path::new(env!("CARGO_MANIFEST_DIR")).join("docker");
         Ok(Self {
             _containers: Containers::start(IMAGE, &context, run_directory, containers)?,
+            release_gates,
         })
+    }
+
+    pub fn before_tick(&mut self, time_s: f64, dt_s: f64) -> Result<()> {
+        for release in &mut self.release_gates {
+            release.before_tick(time_s, dt_s)?;
+        }
+        Ok(())
     }
 }
 

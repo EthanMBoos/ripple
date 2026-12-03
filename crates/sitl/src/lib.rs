@@ -11,8 +11,10 @@ use anyhow::Result;
 use ripple_core::plugin::PluginRegistry;
 
 mod containers;
+mod release;
 mod sitl_state;
 pub use containers::{Container, Containers, home};
+pub use release::ReleaseGate;
 pub use sitl_state::{SITL_STATE_TOPIC, SitlSample, SitlState};
 
 /// Adds the shared sensor to `registry`.

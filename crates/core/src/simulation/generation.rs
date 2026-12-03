@@ -145,12 +145,20 @@ impl SpawnRequest {
 pub(crate) struct Generator {
     pub(crate) definition_index: usize,
     pub(crate) remaining: usize,
-    pub(crate) next_spawn_times_s: Vec<f64>,
+    slots: Vec<SpawnSlot>,
+    first_spawn_s: f64,
     pub(crate) rate_hz: f64,
     pub(crate) time_stddev_s: f64,
     /// Entities built from this group so far, scheduled or requested; the
     /// next one's number in its group.
     pub(crate) spawned: u64,
+}
+
+/// One position in a batch. Timing jitter can make slots due on different ticks.
+#[derive(Clone)]
+struct SpawnSlot {
+    periods_elapsed: u64,
+    next_spawn_s: f64,
 }
 
 /// What a spawn's random number is for, the fourth part of its label.
@@ -165,36 +173,48 @@ enum SpawnField {
 
 impl Simulation {
     /// How many each schedule builds this tick, in group order, and when
-    /// its next batches come. A batch spawns on the tick nearest its time,
-    /// so rounding (t + 1/rate landing just after a tick) cannot delay it a
-    /// tick.
+    /// its next batches come. Round each deadline to the nearest tick (ties
+    /// go to the earlier tick), without rounding the clock for later batches.
     pub(super) fn due_now(&mut self) -> Vec<(usize, usize)> {
         let mut due = Vec::new();
         let half_tick_s = self.config.run.dt_s / 2.0;
         for generator in &mut self.generators {
             let mut count = 0;
-            for next_spawn_s in &mut generator.next_spawn_times_s {
-                if self.time_s < *next_spawn_s - half_tick_s || generator.remaining == 0 {
-                    continue;
-                }
-                generator.remaining -= 1;
-                let number = generator.spawned + count as u64;
-                count += 1;
-
-                if generator.rate_hz > 0.0 {
-                    let expected_next_spawn_s = self.time_s + 1.0 / generator.rate_hz;
-                    let label = spawn_label(
-                        self.config.run.seed,
-                        generator.definition_index,
-                        number,
-                        SpawnField::NextTime,
-                        0,
-                    );
-                    *next_spawn_s =
-                        random::normal(label, expected_next_spawn_s, generator.time_stddev_s);
-                    if *next_spawn_s <= self.time_s {
-                        *next_spawn_s = expected_next_spawn_s;
+            // Visit slots in batch order again if several batches share a tick.
+            while generator.remaining > 0 {
+                let previous_count = count;
+                for slot in &mut generator.slots {
+                    if generator.remaining == 0 {
+                        break;
                     }
+                    if self.time_s < slot.next_spawn_s - half_tick_s {
+                        continue;
+                    }
+                    generator.remaining -= 1;
+                    let number = generator.spawned + count as u64;
+                    count += 1;
+
+                    if generator.rate_hz > 0.0 {
+                        slot.periods_elapsed += 1;
+                        let nominal_s = generator.first_spawn_s
+                            + slot.periods_elapsed as f64 / generator.rate_hz;
+                        let label = spawn_label(
+                            self.config.run.seed,
+                            generator.definition_index,
+                            number,
+                            SpawnField::NextTime,
+                            0,
+                        );
+                        let jittered_s = random::normal(label, nominal_s, generator.time_stddev_s);
+                        slot.next_spawn_s = if jittered_s <= self.time_s {
+                            nominal_s
+                        } else {
+                            jittered_s
+                        };
+                    }
+                }
+                if count == previous_count || generator.rate_hz <= 0.0 {
+                    break;
                 }
             }
             if count > 0 {
@@ -337,7 +357,14 @@ impl Generator {
         Ok(Self {
             definition_index,
             remaining: config.count,
-            next_spawn_times_s: vec![first_spawn_s; batch],
+            slots: vec![
+                SpawnSlot {
+                    periods_elapsed: 0,
+                    next_spawn_s: first_spawn_s,
+                };
+                batch
+            ],
+            first_spawn_s,
             rate_hz,
             time_stddev_s,
             spawned: 0,

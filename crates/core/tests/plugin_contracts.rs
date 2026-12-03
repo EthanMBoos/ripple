@@ -4,7 +4,10 @@ mod plugin_fixtures;
 
 use anyhow::Result;
 use plugin_fixtures::*;
-use ripple_core::{Params, Simulation};
+use ripple_core::{
+    Params, Simulation,
+    record::{RunWriter, read_frames},
+};
 use std::sync::Arc;
 
 /// Overrides that replace whole plugin slots, such as
@@ -124,5 +127,27 @@ fn a_requested_entity_is_built_next_tick_with_the_requested_values() -> Result<(
         .collect();
     assert!(x[0] > 11.0 && x[0] <= 12.0 + 1e-9, "{x:?}");
     assert!((x[1] - 20.0).abs() < 1e-12, "{x:?}");
+    Ok(())
+}
+
+#[test]
+fn recorded_frames_replay_requested_entities_under_their_recipe_group() -> Result<()> {
+    let mut simulation = Simulation::new(spawn_requests(&[])?, Arc::new(registry()?))?;
+    let path = std::env::temp_dir().join(format!(
+        "ripple-replay-recipe-groups-{}.mcap",
+        std::process::id()
+    ));
+    let mut record = RunWriter::create(&path, &simulation, false)?;
+    while let Some(frame) = simulation.step()? {
+        record.step_frame(&simulation, &frame)?;
+    }
+    record.finish_run(&simulation, None)?;
+
+    let frames = read_frames(&path);
+    std::fs::remove_file(&path)?;
+    let frames = frames?;
+    let last_frame = frames.last().expect("the run recorded frames");
+    let group_indices: Vec<_> = last_frame.entities.iter().map(|e| e.group_index).collect();
+    assert_eq!(group_indices, [0, 1, 1]); // launcher, then two scouts
     Ok(())
 }

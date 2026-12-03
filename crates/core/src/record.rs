@@ -803,26 +803,32 @@ pub fn read_replay(path: &Path) -> Result<Replay> {
 
 /// The recorded scenario's groups: its entity groups, then the recipe
 /// groups plugins spawn from, as the record numbers them.
+fn scenario_groups(
+    scenario: &serde_json::Value,
+) -> Result<impl Iterator<Item = &serde_json::Value>> {
+    let entities = scenario["entities"]
+        .as_array()
+        .context("recorded scenario has no entity groups")?;
+    let recipes = scenario["recipes"].as_array().into_iter().flatten();
+    Ok(entities.iter().chain(recipes))
+}
+
 fn groups_from_scenario(scenario: &serde_json::Value) -> Result<Vec<(String, String)>> {
     let mut groups = Vec::new();
-    for key in ["entities", "recipes"] {
-        for group in scenario[key].as_array().into_iter().flatten() {
-            let text = |field: &str| -> Result<String> {
-                group[field]
-                    .as_str()
-                    .map(str::to_owned)
-                    .with_context(|| format!("scenario group has no {field}"))
-            };
-            groups.push((text("label")?, text("visual_model")?));
-        }
+    for group in scenario_groups(scenario)? {
+        let text = |field: &str| -> Result<String> {
+            group[field]
+                .as_str()
+                .map(str::to_owned)
+                .with_context(|| format!("scenario group has no {field}"))
+        };
+        groups.push((text("label")?, text("visual_model")?));
     }
     Ok(groups)
 }
 
 fn frames_from_bytes(bytes: &[u8], scenario: &serde_json::Value) -> Result<Vec<SimulationFrame>> {
-    let groups = scenario["entities"]
-        .as_array()
-        .context("recorded scenario has no entity groups")?;
+    let groups: Vec<_> = scenario_groups(scenario)?.collect();
     let mut descriptions = BTreeMap::new();
     let mut frames = Vec::new();
     // A drawings message holds from its time until the next one; frames at

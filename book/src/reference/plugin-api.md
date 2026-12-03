@@ -362,8 +362,11 @@ let request = SpawnRequest::recipe("fixed_wing")
 context.messages.publish("GlobalNetwork", SpawnRequest::TOPIC, request)?;
 ```
 
-`at` replaces the recipe's `position_m` (its spread still applies),
-`heading` its `heading_deg`, and `autonomy` or `overlay(slot, plugin,
+Without `at`, the entity starts at the recipe's `position_m`. `at` replaces
+that position, including when given the world origin (the spread still
+applies in both cases).
+`heading` replaces the recipe's `heading_deg`, and `autonomy` or
+`overlay(slot, plugin,
 values)` lays a struct or map's keys over one plugin's values, by the
 plugin's label in the mission. The engine builds the entities at the start
 of the next tick, in delivery order, so a request published in `initialize`

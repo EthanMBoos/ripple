@@ -36,8 +36,9 @@ verus! {
 pub struct SpawnRequest {
     /// The label of a recipe in the mission.
     pub recipe: String,
-    /// Replaces the recipe's `position_m`; the recipe's spread still applies.
-    pub position_m: Vec3,
+    /// Replaces the recipe's `position_m` when given; its spread still applies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position_m: Option<Vec3>,
     /// Replaces the recipe's `heading_deg` when given.
     pub heading_deg: Option<f64>,
     pub count: usize,
@@ -94,7 +95,7 @@ impl SpawnRequest {
     pub fn recipe(label: impl Into<String>) -> Self {
         Self {
             recipe: label.into(),
-            position_m: Vec3::zeros(),
+            position_m: None,
             heading_deg: None,
             count: 1,
             overlays: Vec::new(),
@@ -102,7 +103,7 @@ impl SpawnRequest {
     }
 
     pub fn at(mut self, position_m: Vec3) -> Self {
-        self.position_m = position_m;
+        self.position_m = Some(position_m);
         self
     }
 
@@ -275,7 +276,9 @@ impl Simulation {
 /// The recipe with the request's position, heading and plugin values.
 fn overlaid(recipe: &EntityGroupConfig, request: &SpawnRequest) -> Result<EntityGroupConfig> {
     let mut group = recipe.clone();
-    group.position_m = request.position_m;
+    if let Some(position_m) = request.position_m {
+        group.position_m = position_m;
+    }
     if let Some(heading_deg) = request.heading_deg {
         group.heading_deg = heading_deg;
     }

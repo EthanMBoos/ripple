@@ -74,7 +74,8 @@ pub struct PluginConfig {
     pub name: String,
     /// Stable instance identity, which also keys a sensor's random numbers.
     pub instance: Option<String>,
-    /// Zero runs the plugin every step.
+    /// Zero runs the plugin every step. Only autonomies, controllers, and
+    /// sensors accept a nonzero rate.
     pub loop_rate_hz: f64,
     /// Estimators only: which sensor feeds each input, by sensor instance name
     /// (or `perfect`). Loading fills in the inputs a mission leaves out.

@@ -46,13 +46,15 @@ type Compiler<T> = Box<dyn Fn(&PluginParams<'_>) -> Result<CompiledPlugin<T>> + 
 /// One category's named constructors. The result keeps its category through spawning.
 pub(crate) struct Catalog<T: ?Sized> {
     kind: &'static str,
+    supports_loop_rate: bool,
     compilers: BTreeMap<String, Compiler<T>>,
 }
 
 impl<T: ?Sized> Catalog<T> {
-    fn new(kind: &'static str) -> Self {
+    fn new(kind: &'static str, supports_loop_rate: bool) -> Self {
         Self {
             kind,
+            supports_loop_rate,
             compilers: BTreeMap::new(),
         }
     }
@@ -72,6 +74,12 @@ impl<T: ?Sized> Catalog<T> {
         source
             .validate()
             .with_context(|| format!("configure {} '{}'", self.kind, source.name))?;
+        ensure!(
+            self.supports_loop_rate || source.loop_rate_hz == 0.0,
+            "{} '{}' does not accept a nonzero loop_rate_hz",
+            self.kind,
+            source.name
+        );
         let compiler = self
             .compilers
             .get(&source.name)
@@ -104,15 +112,15 @@ pub struct PluginRegistry {
 impl Default for PluginRegistry {
     fn default() -> Self {
         Self {
-            autonomies: Catalog::new("Autonomy"),
-            controllers: Catalog::new("Controller"),
-            motion: Catalog::new("Motion"),
-            sensors: Catalog::new("Sensor"),
-            localization: Catalog::new("Localization"),
-            tracking: Catalog::new("Tracking"),
-            interactions: Catalog::new("Interaction"),
-            networks: Catalog::new("Network"),
-            metrics: Catalog::new("Metrics"),
+            autonomies: Catalog::new("Autonomy", true),
+            controllers: Catalog::new("Controller", true),
+            motion: Catalog::new("Motion", false),
+            sensors: Catalog::new("Sensor", true),
+            localization: Catalog::new("Localization", false),
+            tracking: Catalog::new("Tracking", false),
+            interactions: Catalog::new("Interaction", false),
+            networks: Catalog::new("Network", false),
+            metrics: Catalog::new("Metrics", false),
         }
     }
 }

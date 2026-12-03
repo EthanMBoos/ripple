@@ -23,7 +23,7 @@
 //!   unfinished run. An errored case is a result, not unfinished, so a
 //!   deterministic error is not rerun every time the command is typed.
 //! - A resume keeps the recorded job count and refuses when the sweep file,
-//!   base mission, or binary changed, or the recorded parent is alive.
+//!   base mission, terrain data, or binary changed, or the parent is alive.
 //! - Ctrl-C once writes `stop` and lets running cases finish; twice kills. A
 //!   file rather than a signal works the same under Slurm.
 //! - Progress is read from the rows on disk, so `ripple status` works from
@@ -31,9 +31,11 @@
 //! - `collect` merges even when cases errored and refuses a second merge; it
 //!   is hidden from the help because only the Slurm path needs it.
 use anyhow::{Context, Result, bail, ensure};
+use ripple_core::Terrain;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, BufRead, IsTerminal, Read, Write},
     path::{Path, PathBuf},
@@ -57,6 +59,8 @@ pub(crate) struct CampaignRecord {
     pub(crate) base: PathBuf,
     #[serde(default)]
     pub(crate) base_sha256: String,
+    #[serde(default)]
+    pub(crate) terrain_sha256: BTreeMap<PathBuf, String>,
     /// The executable that ran `ripple sweep`, so every shard uses one build.
     pub(crate) binary: PathBuf,
     #[serde(default)]
@@ -98,6 +102,7 @@ pub(crate) struct CampaignRequest<'a> {
     pub(crate) typed: &'a Path,
     pub(crate) sweep_path: PathBuf,
     pub(crate) base_path: &'a Path,
+    pub(crate) terrain_headers: &'a BTreeSet<PathBuf>,
     pub(crate) sweep_name: &'a str,
     pub(crate) total_case_count: usize,
     pub(crate) root: &'a Path,
@@ -132,6 +137,14 @@ pub(crate) fn run(request: &CampaignRequest<'_>) -> Result<()> {
     let sweep_sha256 = sha256_file(&request.sweep_path)?;
     let base_sha256 = sha256_file(request.base_path)?;
     let binary_sha256 = sha256_file(&binary)?;
+    let mut terrain_sha256 = BTreeMap::new();
+    for header in request.terrain_headers {
+        for path in [header.clone(), Terrain::heights_path(header)?] {
+            if !terrain_sha256.contains_key(&path) {
+                terrain_sha256.insert(path.clone(), sha256_file(&path)?);
+            }
+        }
+    }
     let family = request.root.join("sweeps").join(request.sweep_name);
 
     // An unfinished newest run is resumed unless --new asks otherwise.
@@ -162,6 +175,11 @@ pub(crate) fn run(request: &CampaignRequest<'_>) -> Result<()> {
                 "{}: {label} is unfinished, but the base mission {} changed since it started; use --new",
                 request.sweep_name,
                 request.base_path.display()
+            );
+            ensure!(
+                state.record.terrain_sha256 == terrain_sha256,
+                "{}: {label} is unfinished, but terrain inputs changed since it started; use --new",
+                request.sweep_name
             );
             if let Some(pid) = running_pid(&run) {
                 bail!(
@@ -205,6 +223,7 @@ pub(crate) fn run(request: &CampaignRequest<'_>) -> Result<()> {
                 sweep_sha256,
                 base: request.base_path.to_path_buf(),
                 base_sha256,
+                terrain_sha256,
                 binary,
                 binary_sha256,
                 jobs,
@@ -866,6 +885,7 @@ mod tests {
             sweep_sha256: "abc".into(),
             base: PathBuf::from("/work/base.yaml"),
             base_sha256: "ghi".into(),
+            terrain_sha256: BTreeMap::new(),
             binary: PathBuf::from("/work/ripple"),
             binary_sha256: "def".into(),
             jobs,

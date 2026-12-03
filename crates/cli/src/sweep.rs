@@ -26,7 +26,7 @@ use ripple_core::{Mission, Params, Simulation, TerminationReason, plugin::Plugin
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -239,6 +239,7 @@ pub(crate) fn sweep(
                 typed: &options.sweep,
                 sweep_path,
                 base_path: &first_case.source,
+                terrain_headers: &terrain_headers(&spec, &first_case)?,
                 sweep_name: &sweep_name,
                 total_case_count,
                 root: &root,
@@ -424,6 +425,38 @@ fn combination_count(spec: &SweepFile) -> usize {
 
 fn repeat_count(spec: &SweepFile) -> usize {
     spec.repeat.values().map(Vec::len).product()
+}
+
+/// Terrain is a top-level setting. Collect its distinct values without opening
+/// the base mission once for every seed, repeat and unrelated parameter.
+fn terrain_headers(spec: &SweepFile, first: &Mission) -> Result<BTreeSet<PathBuf>> {
+    let mut headers: BTreeSet<_> = first.scenario.terrain.iter().cloned().collect();
+    let directory = first.source.parent().unwrap_or(Path::new("."));
+    let values = if let Some((_, values)) = spec
+        .repeat
+        .iter()
+        .find(|(path, _)| column_path(spec, path) == "terrain")
+    {
+        values.iter().collect::<Vec<_>>()
+    } else if let Some(column) = spec
+        .columns
+        .iter()
+        .position(|column| column_path(spec, column) == "terrain")
+    {
+        spec.cases.iter().map(|row| &row[column]).collect()
+    } else {
+        spec.parameters
+            .get("terrain")
+            .into_iter()
+            .flatten()
+            .collect()
+    };
+    for value in values {
+        if let Some(path) = serde_yaml_ng::from_value::<Option<PathBuf>>(value.clone())? {
+            headers.insert(directory.join(path));
+        }
+    }
+    Ok(headers)
 }
 
 /// The values of combination `index`. Cartesian order: paths in

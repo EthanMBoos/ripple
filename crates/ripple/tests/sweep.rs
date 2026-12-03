@@ -107,8 +107,19 @@ fn an_unfinished_run_is_resumed_by_the_same_command() {
     let spec = temp.path().join("waypoints-point-agents.sweep.yaml");
     fs::copy(missions.join("waypoints-point-agents.sweep.yaml"), &spec).unwrap();
     let base = temp.path().join("waypoints-point-agents.yaml");
-    let original_base = fs::read_to_string(missions.join("waypoints-point-agents.yaml")).unwrap();
+    let original_base = fs::read_to_string(missions.join("waypoints-point-agents.yaml")).unwrap()
+        + "\nterrain: ground.terrain.yaml\n";
     fs::write(&base, &original_base).unwrap();
+    fs::write(
+        temp.path().join("ground.terrain.yaml"),
+        "format_version: 1\nsource: test\n\
+         origin: {latitude_deg: 0, longitude_deg: 0, altitude_m: 0}\n\
+         west_m: -50\nnorth_m: 50\ncell_m: 100\ncolumns: 2\nrows: 2\n\
+         heights: ground.f32\nno_data: -9999\n",
+    )
+    .unwrap();
+    let heights = temp.path().join("ground.f32");
+    fs::write(&heights, [0; 16]).unwrap();
     let run = |extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_ripple"))
             .arg("sweep")
@@ -154,6 +165,19 @@ fn an_unfinished_run_is_resumed_by_the_same_command() {
     assert!(!campaign.join("results.jsonl").exists());
     assert_eq!(fs::read_to_string(&shard).unwrap(), first_row);
     fs::write(&base, &original_base).unwrap();
+
+    fs::write(&heights, 1.0_f32.to_le_bytes().repeat(4)).unwrap();
+    let refused = run(&[]);
+    assert!(
+        !refused.status.success(),
+        "resumed with changed terrain heights: {}",
+        String::from_utf8_lossy(&refused.stdout),
+    );
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("terrain inputs changed"), "{stderr}");
+    assert!(!campaign.join("results.jsonl").exists());
+    assert_eq!(fs::read_to_string(&shard).unwrap(), first_row);
+    fs::write(&heights, [0; 16]).unwrap();
 
     let resumed = run(&["--jobs", "5"]);
     let stdout = String::from_utf8_lossy(&resumed.stdout);

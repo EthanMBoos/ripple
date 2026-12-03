@@ -181,9 +181,9 @@ waypoints-point-agents: run000 is unfinished, but the ripple binary changed sinc
 waypoints-point-agents: run000 is already running (pid 48213); wait for it or stop it
 ```
 
-The input checks keep rows from different sweep files, base missions, or
-builds out of one results file. Keep files referenced by the mission (such
-as terrain data) unchanged too; the campaign does not hash those files.
+The input checks keep rows from different sweep files, base missions, terrain
+headers or height grids, or builds out of one results file. Keep any other
+inputs read by research plugins unchanged; the campaign cannot see them.
 The running-process check is intended to keep a second terminal from
 writing into an active run.
 

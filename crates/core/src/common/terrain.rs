@@ -59,6 +59,21 @@ struct Header {
     no_data: f32,
 }
 
+impl Header {
+    fn load(path: &Path) -> Result<Self> {
+        let text =
+            fs::read_to_string(path).with_context(|| format!("read terrain {}", path.display()))?;
+        serde_yaml_ng::from_str(&text).with_context(|| format!("terrain {}", path.display()))
+    }
+
+    fn heights_path(&self, header: &Path) -> PathBuf {
+        header
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(&self.heights)
+    }
+}
+
 /// The interpolated surface at one point: height, and rise per metre east
 /// and north.
 struct Surface {
@@ -82,18 +97,20 @@ pub struct Terrain {
 }
 
 impl Terrain {
+    /// The simulation input named by the header, without loading its grid.
+    pub fn heights_path(header_path: &Path) -> Result<PathBuf> {
+        Ok(Header::load(header_path)?.heights_path(header_path))
+    }
+
     /// Load a terrain header and the heights file it names.
     pub fn load(header_path: &Path) -> Result<Self> {
-        let text = fs::read_to_string(header_path)
-            .with_context(|| format!("read terrain {}", header_path.display()))?;
-        let header: Header = serde_yaml_ng::from_str(&text)
-            .with_context(|| format!("terrain {}", header_path.display()))?;
+        let header = Header::load(header_path)?;
         ensure!(
             header.format_version == 1,
             "unsupported terrain format_version"
         );
         let directory = header_path.parent().unwrap_or(Path::new("."));
-        let heights_path = directory.join(&header.heights);
+        let heights_path = header.heights_path(header_path);
         let bytes = fs::read(&heights_path)
             .with_context(|| format!("read terrain heights {}", heights_path.display()))?;
         ensure!(

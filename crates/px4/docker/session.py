@@ -196,6 +196,7 @@ def main():
     reported_mode = ""
     announced = False
     heartbeat_s = None
+    heartbeat_pending = False
     disarmed_after_flight = False
     commands = CommandClock()
     settling = ModeHold("STABILIZED")
@@ -218,7 +219,9 @@ def main():
                     connection.target_component = message.get_srcComponent()
                     mode = mavutil.interpret_px4_mode(message.base_mode, message.custom_mode)
                     armed = bool(message.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
-                    heartbeat_s = boot_s
+                    heartbeat_pending = armed and mode == mode_wanted
+                    if not heartbeat_pending:
+                        heartbeat_s = None
                     if mode != reported_mode:
                         # PX4 changes mode by itself: TAKEOFF becomes LOITER
                         # once the climb is done, and a landing ends in LOITER.
@@ -229,7 +232,14 @@ def main():
                 elif kind == "GLOBAL_POSITION_INT":
                     position = (message.lat / 1e7, message.lon / 1e7)
                 elif kind == "SYSTEM_TIME":
-                    boot_s = message.time_boot_ms / 1000.0
+                    sample_s = message.time_boot_ms / 1000.0
+                    if sample_s > boot_s:
+                        boot_s = sample_s
+                        # HEARTBEAT has no boot time. The next clock sample
+                        # bounds when we saw it; the previous one cannot.
+                        if heartbeat_pending:
+                            heartbeat_s = boot_s
+                            heartbeat_pending = False
                 elif kind == "STATUSTEXT":
                     # Arming refusals and estimator messages show up here.
                     print("px4:", message.text, flush=True)

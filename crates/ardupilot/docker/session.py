@@ -195,6 +195,7 @@ def main():
     mode, armed, gps_fix, ekf_flags, boot_s = "", False, 0, 0, 0.0
     announced = False
     heartbeat_s = None
+    heartbeat_pending = False
     disarmed_after_flight = False
     commands = CommandClock()
     try:
@@ -207,7 +208,9 @@ def main():
                     connection.target_component = message.get_srcComponent()
                     mode = mavutil.mode_string_v10(message)
                     armed = bool(message.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
-                    heartbeat_s = boot_s
+                    heartbeat_pending = armed and mode == mode_wanted
+                    if not heartbeat_pending:
+                        heartbeat_s = None
                     if boot_s == 0.0:
                         # Ask for telemetry until ArduPilot's clock arrives;
                         # every later command is paced by that clock.
@@ -219,7 +222,14 @@ def main():
                 elif kind == "GLOBAL_POSITION_INT":
                     position = (message.lat / 1e7, message.lon / 1e7)
                 elif kind == "SYSTEM_TIME":
-                    boot_s = message.time_boot_ms / 1000.0
+                    sample_s = message.time_boot_ms / 1000.0
+                    if sample_s > boot_s:
+                        boot_s = sample_s
+                        # HEARTBEAT has no boot time. The next clock sample
+                        # bounds when we saw it; the previous one cannot.
+                        if heartbeat_pending:
+                            heartbeat_s = boot_s
+                            heartbeat_pending = False
                 elif kind == "STATUSTEXT":
                     # Arming failures and EKF messages show up here.
                     print("ardupilot:", message.text, flush=True)

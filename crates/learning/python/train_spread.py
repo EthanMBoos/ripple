@@ -42,7 +42,8 @@ def main():
     environment = SpreadEnv()
     worst_gaps_m = []
     for episode in range(20):
-        observations, _ = environment.reset(seed=10_000 + episode)
+        observations, _ = environment.reset(seed=10_000 + episode,
+                                             options={"held_out": True})
         while environment.agents:
             actions = {
                 agent: model.predict(observation, deterministic=True)[0]

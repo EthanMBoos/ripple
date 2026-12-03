@@ -11,6 +11,7 @@ from pettingzoo import ParallelEnv
 from ripple_learning._native import Simulation
 
 MISSION = Path(__file__).resolve().parents[2] / "missions" / "spread.yaml"
+SEED_PARTITION_SIZE = 2**31
 
 
 class SpreadEnv(ParallelEnv):
@@ -54,7 +55,11 @@ class SpreadEnv(ParallelEnv):
     def reset(self, seed=None, options=None):
         if seed is not None:
             self.random = np.random.default_rng(seed)
-        mission_seed = int(self.random.integers(2**31))
+        mission_seed = int(self.random.integers(SEED_PARTITION_SIZE))
+        # The native mission seed is u32. Its top bit separates evaluation
+        # starts from training even when both resets use the same Gym seed.
+        if options is not None and options.get("held_out", False):
+            mission_seed += SEED_PARTITION_SIZE
         self.simulation = Simulation(self.mission, mission_seed)
         self.agents = list(self.possible_agents)
         infos = {agent: {"mission_seed": mission_seed} for agent in self.agents}

@@ -270,6 +270,9 @@ def compare_traces(reference_records, candidate_records, pre_start_removed=(), f
     result = TraceComparison()
     removed = set(pre_start_removed)
     first_tick = round(first_tick, TIME_DIGITS)
+    for name, records in (("C++", reference_records), ("Rust", candidate_records)):
+        if not records:
+            result.mismatch(f"{name} run contains no trace records")
     reference_records, excluded = exclude_pre_start(reference_records, removed, first_tick)
     candidate_records, candidate_excluded = exclude_pre_start(candidate_records, removed, first_tick)
     result.excluded_pre_start_records = excluded + candidate_excluded

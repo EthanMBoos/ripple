@@ -116,7 +116,8 @@ passes only when `metrics_model.py` reproduces both from the same metrics
 deliveries under the documented C++ and Rust scoring rules.
 
 `traces.py` compares message deliveries, sensor measurements, beliefs, and
-plugin outputs. Deliveries keep sender and event-entity order; states use the
+plugin outputs. The matrix requires trace records from both runs.
+Deliveries keep sender and event-entity order; states use the
 frame tolerances and outputs 1e-6 absolute. C++ sensor publications pair
 with Rust sensor readings; C++ deliveries of those publications have no Rust
 counterpart and are counted. Entities that SCRIMMAGE removes in its

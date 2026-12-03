@@ -1,3 +1,8 @@
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
 import traces
@@ -22,6 +27,21 @@ def output(t, entity_id, port, value):
 
 
 class TraceComparisonTests(unittest.TestCase):
+    def test_empty_trace_files_fail_the_standalone_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            reference = Path(directory) / "reference.jsonl"
+            candidate = Path(directory) / "candidate.jsonl"
+            for contents, expected_status in [("", 1), (json.dumps(belief(0, 1)), 0)]:
+                with self.subTest(expected_status=expected_status):
+                    reference.write_text(contents)
+                    candidate.write_text(contents)
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        status = traces.main([str(reference), str(candidate)])
+                    report = json.loads(output.getvalue())
+                    self.assertEqual(status, expected_status)
+                    self.assertEqual(report["passed"], expected_status == 0)
+
     def test_ripple_trace_conversion(self):
         state = {"position_world_m": [1, 2, 3],
                  "velocity_world_mps": [4, 5, 6],

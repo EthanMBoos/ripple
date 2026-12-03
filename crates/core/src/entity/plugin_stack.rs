@@ -643,8 +643,8 @@ impl PluginStack {
 }
 #[verifier::external]
 impl PluginStack {
-    /// Motion, then sensors. Estimators and decision plugins
-    /// start later, in `start`, once the whole population exists.
+    /// Motion sets up the entity first. Sensors, estimators and decision
+    /// plugins start later from the settled population snapshot.
     pub fn initialize(
         &mut self,
         entity: EntityInfo,
@@ -663,8 +663,17 @@ impl PluginStack {
                 terrain,
                 applied_forces_world_n: &[],
             })
-            .with_context(|| format!("initialize '{}'", self.motion.name))?;
-        // A sensor's startup reading sees the initial truth as motion set it up.
+            .with_context(|| format!("initialize '{}'", self.motion.name))
+    }
+    /// Lets sensors sample the initial state and shared contact snapshot,
+    /// then starts estimators, controllers and autonomy in that order.
+    pub fn start(
+        &mut self,
+        entity: EntityInfo,
+        time: StepTime,
+        truth: &KinematicState,
+        perfect_contacts: &PerfectContacts,
+    ) -> Result<()> {
         for sensor in &mut self.sensors {
             sensor.messages.time_s = time.time_s;
             sensor
@@ -674,7 +683,7 @@ impl PluginStack {
                     time,
                     truth,
                     messages: &mut sensor.messages,
-                    contacts_truth: TruthContacts::from(&[][..]),
+                    contacts_truth: TruthContacts::from(perfect_contacts.truth.as_slice()),
                     random: sensor.random.at_tick(time.tick),
                     name: &sensor.instance_name,
                     reading: sensor.reading,
@@ -682,18 +691,6 @@ impl PluginStack {
                 })
                 .with_context(|| format!("initialize '{}'", sensor.name))?;
         }
-        Ok(())
-    }
-    /// Sets the first belief from the startup readings and `perfect_contacts`
-    /// (the whole population), then initializes controllers and autonomy, which
-    /// see it.
-    pub fn start(
-        &mut self,
-        entity: EntityInfo,
-        time: StepTime,
-        truth: &KinematicState,
-        perfect_contacts: &PerfectContacts,
-    ) -> Result<()> {
         self.readings.deliver(&mut self.pending);
         let perfect_state = GaussianState::perfect(*truth);
         self.localization.messages.time_s = time.time_s;

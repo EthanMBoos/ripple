@@ -96,7 +96,12 @@ fn fake_px4(port: u16, throttle: Option<f32>) -> thread::JoinHandle<Result<Vec<H
 
 /// Load a SITL mission with test settings: no hold, starting at 20 m/s, short
 /// timeouts, and each named aircraft's bridge on the given port.
-fn simulation(mission: &str, aircraft: &[(&str, u16)], end_s: f64) -> Result<Simulation> {
+fn simulation(
+    mission: &str,
+    aircraft: &[(&str, u16)],
+    end_s: f64,
+    first_frame_timeout_s: f64,
+) -> Result<Simulation> {
     let crate_folder = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut registry = PluginRegistry::with_builtins();
     sitl::register(&mut registry)?;
@@ -111,7 +116,10 @@ fn simulation(mission: &str, aircraft: &[(&str, u16)], end_s: f64) -> Result<Sim
         params.extend([
             (format!("{bridge}.port"), port.to_string()),
             (format!("{bridge}.frame_timeout_s"), "1.5".into()),
-            (format!("{bridge}.first_frame_timeout_s"), "5".into()),
+            (
+                format!("{bridge}.first_frame_timeout_s"),
+                first_frame_timeout_s.to_string(),
+            ),
             // No hold: these tests check the exchange and the physics from tick one.
             (
                 format!("{entity}.motion_model.FixedWing6DOF.enable_launcher"),
@@ -130,7 +138,7 @@ fn simulation(mission: &str, aircraft: &[(&str, u16)], end_s: f64) -> Result<Sim
 
 /// Run the one-aircraft mission to its end.
 fn run(port: u16, end_s: f64) -> Result<()> {
-    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], end_s)?;
+    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], end_s, 5.0)?;
     while simulation.step()?.is_some() {}
     Ok(())
 }
@@ -195,7 +203,7 @@ fn two_aircraft_share_one_clock_and_keep_their_own_controls() -> Result<()> {
     let px4_a = fake_px4(port_a, Some(1.0));
     let px4_b = fake_px4(port_b, Some(0.0));
     let aircraft = [("rascal_a", port_a), ("rascal_b", port_b)];
-    let mut simulation = simulation("rascal-sitl-pair.yaml", &aircraft, 0.5)?;
+    let mut simulation = simulation("rascal-sitl-pair.yaml", &aircraft, 0.5, 5.0)?;
     while simulation.step()?.is_some() {}
     let (sensors_a, sensors_b) = (px4_a.join().unwrap()?, px4_b.join().unwrap()?);
 
@@ -220,5 +228,27 @@ fn a_connected_peer_that_never_supplies_controls_cannot_finish_successfully() ->
     assert!(!px4.join().unwrap()?.is_empty());
     let error = result.expect_err("a run must not succeed before the first actuator controls");
     assert!(format!("{error:#}").contains("first controls"), "{error:#}");
+    Ok(())
+}
+
+#[test]
+fn a_silent_connected_peer_times_out_while_the_mission_is_running() -> Result<()> {
+    let port = free_port()?;
+    let mut simulation = simulation("rascal-sitl.yaml", &[("rascal", port)], 10.0, 0.5)?;
+    let px4 = fake_px4(port, None);
+    // The first tick accepts the connection. Wait out the real startup
+    // deadline without advancing the simulation to its terminal tick.
+    assert!(simulation.step()?.is_some());
+    thread::sleep(Duration::from_millis(550));
+    let result = simulation.step();
+    drop(simulation);
+    assert!(!px4.join().unwrap()?.is_empty());
+    let Err(error) = result else {
+        panic!("the bridge kept stepping after the first-control deadline");
+    };
+    assert!(
+        format!("{error:#}").contains("within 0.5 s of connecting"),
+        "{error:#}"
+    );
     Ok(())
 }

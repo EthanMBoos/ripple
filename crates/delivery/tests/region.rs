@@ -97,6 +97,35 @@ fn a_flight_dispatched_before_a_closure_does_not_earn_credit_inside_it() -> Resu
 }
 
 #[test]
+fn a_closure_on_the_return_leg_voids_the_delivery() -> Result<()> {
+    let changes = hubs(Vec::new(), 1);
+    let changes = with(changes, "requests.until_s", "30");
+    let changes = with(changes, "requests.per_hub_per_hour", "120");
+    let changes = with(
+        changes,
+        "events.scripted",
+        "[{kind: closure, at_min: 13, until_min: 20, \
+         area: {circle: {center_km: [0, 0], radius_km: 100}}}]",
+    );
+    let mut before_closure = changes.clone();
+    before_closure.push(("run.end_s".to_owned(), "779".to_owned()));
+    let (before, _) = run("region.yaml", &before_closure)?;
+    assert_eq!(before["on_time"], 1.0, "{before:?}");
+
+    let mut changes = changes;
+    changes.push(("run.end_s".to_owned(), "1200".to_owned()));
+    let (values, _) = run("region.yaml", &changes)?;
+    assert_eq!(values["flights"], 1.0);
+    assert!(
+        values.get("closure_breach_s").copied().unwrap_or(0.0) > 0.0,
+        "{values:?}"
+    );
+    assert_eq!(values["on_time"], 0.0, "{values:?}");
+    assert_eq!(values["delivered_in_breach"], 1.0);
+    Ok(())
+}
+
+#[test]
 fn the_replanner_answers_a_surge_with_help_from_other_hubs() -> Result<()> {
     let surge = "[{kind: surge, at_min: 10, hubs: [1]}]";
     let base = with(hubs(short_day(60), 4), "events.scripted", surge);

@@ -64,9 +64,9 @@ truth](belief-vs-truth.md) explains why decisions read belief and never truth.
   interaction, networks, and metrics, rebuilt if anything moved.
 - **Removal happens last.** An entity destroyed in tick k still has its
   messages delivered and counted in tick k's metrics.
-- **Rates skip, they don't reorder.** A plugin with `loop_rate_hz` below the
-  tick rate keeps its previous outputs on the ticks it skips. Estimators run
-  every tick.
+- **Rates skip, they don't reorder.** Autonomy, controller, and sensor plugins
+  with `loop_rate_hz` below their step rate keep their previous outputs on the
+  steps they skip. Other plugins do not accept custom rates.
 
 Every phase runs on one thread, entity by entity, and finishes before the
 next starts. There is no worker pool: on every mission measured, handing

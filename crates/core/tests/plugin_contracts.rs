@@ -57,6 +57,26 @@ fn duplicate_registration_and_unknown_plugins_fail_before_execution() -> Result<
     Ok(())
 }
 
+#[test]
+fn configuring_a_rate_that_the_plugin_phase_ignores_is_an_error() -> Result<()> {
+    for (path, value) in [
+        (
+            "entities.agents.motion_model",
+            "{EastwardMotion: {input: drive_speed, loop_rate_hz: 1}}",
+        ),
+        ("interactions", "{Floor: {loop_rate_hz: 1}}"),
+        ("networks", "{GlobalNetwork: {loop_rate_hz: 1}}"),
+        ("metrics", "{PopulationMetrics: {loop_rate_hz: 1}}"),
+    ] {
+        let config = scenario(&slots(&[(path, value)]))?;
+        let error = Simulation::new(config, Arc::new(registry()?))
+            .err()
+            .unwrap_or_else(|| panic!("{path} accepted a rate it will not honor"));
+        assert!(format!("{error:#}").contains("loop_rate_hz"), "{error:#}");
+    }
+    Ok(())
+}
+
 struct FailingInteraction;
 impl ripple_core::plugin::Interaction for FailingInteraction {
     type Config = ();

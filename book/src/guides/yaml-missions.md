@@ -121,7 +121,8 @@ Without `spawn`, all `count` entities spawn at the start. With it,
 
 Each key in a plugin slot is a label and, by default, the plugin name. Its map
 holds the plugin's parameters, plus two framework keys: `loop_rate_hz` (0 runs
-every step) and `plugin`. When one entity needs two of the same plugin, give
+every step) and `plugin`. Only autonomy, controller, and sensor plugins accept
+a nonzero `loop_rate_hz`. When one entity needs two of the same plugin, give
 each a label and name the plugin; a sensor's label also keys its random numbers
 ([Randomness and seeds](../concepts/randomness.md)):
 

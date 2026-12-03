@@ -201,19 +201,6 @@ impl CompiledStack {
             !sensors.iter().any(|sensor| sensor.instance_name == PERFECT),
             "'{PERFECT}' is reserved for the perfect measurement; rename the sensor"
         );
-        // Estimators run every tick: fresh-reading flags and recorded commands
-        // cover one tick, so a skipped tick would lose them. An estimator that
-        // wants to do expensive work less often decides that in its own `step`.
-        for (role, estimator) in [
-            ("localization", &config.localization),
-            ("tracking", &config.tracking),
-        ] {
-            ensure!(
-                estimator.loop_rate_hz == 0.0,
-                "{role} '{}' runs every tick and takes no loop_rate_hz",
-                estimator.name
-            );
-        }
         let localization = registry.localization.compile(&config.localization)?;
         let localization_sources = select_sources(
             "localization",

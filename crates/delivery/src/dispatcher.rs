@@ -119,7 +119,8 @@ pub struct Dispatcher {
     returns: Vec<Return>,
     carried: BTreeSet<i32>,
     delivered: BTreeSet<i32>,
-    missed: BTreeSet<i32>,
+    /// Why the most recent attempt could not assign each waiting request.
+    last_miss_reason: BTreeMap<i32, MissReason>,
     events: Vec<Event>,
     announced: usize,
     rules: Rules,
@@ -250,7 +251,7 @@ impl Autonomy for Dispatcher {
             returns: Vec::new(),
             carried: BTreeSet::new(),
             delivered: BTreeSet::new(),
-            missed: BTreeSet::new(),
+            last_miss_reason: BTreeMap::new(),
             events: Vec::new(),
             announced: 0,
             rules: Rules::default(),

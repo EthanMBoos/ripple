@@ -188,6 +188,8 @@ pub struct Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MissReason {
+    /// The deadline passed before the dispatcher could try an assignment.
+    Deadline,
     /// No eligible hub had the item.
     NoStock,
     /// Every eligible hub was out or grounded for the class it needed.
@@ -203,6 +205,7 @@ pub enum MissReason {
 impl MissReason {
     pub fn as_str(self) -> &'static str {
         match self {
+            MissReason::Deadline => "deadline",
             MissReason::NoStock => "no_stock",
             MissReason::Grounded => "grounded",
             MissReason::NoVehicle => "no_vehicle",

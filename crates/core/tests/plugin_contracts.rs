@@ -4,7 +4,7 @@ mod plugin_fixtures;
 
 use anyhow::Result;
 use plugin_fixtures::*;
-use ripple_core::{Params, Simulation};
+use ripple_core::{Params, Simulation, Vec3};
 use std::sync::Arc;
 
 /// Overrides that replace whole plugin slots, such as
@@ -124,5 +124,27 @@ fn a_requested_entity_is_built_next_tick_with_the_requested_values() -> Result<(
         .collect();
     assert!(x[0] > 11.0 && x[0] <= 12.0 + 1e-9, "{x:?}");
     assert!((x[1] - 20.0).abs() < 1e-12, "{x:?}");
+    Ok(())
+}
+
+#[test]
+fn a_recipe_position_is_kept_unless_a_request_provides_an_override() -> Result<()> {
+    let recipe_position = Vec3::new(5.0, 6.0, 7.0);
+    let mut config = spawn_requests(&[(
+        "entities.launcher.autonomy.Launcher.starts_m",
+        "[null, [0, 0, 0]]",
+    )])?;
+    config.recipes[0].position_m = recipe_position;
+    let mut simulation = Simulation::new(config, Arc::new(registry()?))?;
+    simulation.step()?;
+
+    let frame = simulation.step()?.expect("the first frame with the scouts");
+    let scout_positions: Vec<_> = frame
+        .entities
+        .iter()
+        .filter(|entity| entity.group_index == 1)
+        .map(|entity| entity.truth.position_world_m)
+        .collect();
+    assert_eq!(scout_positions, [recipe_position, Vec3::zeros()]);
     Ok(())
 }

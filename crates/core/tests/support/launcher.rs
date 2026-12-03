@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default, deny_unknown_fields)]
 pub struct LauncherConfig {
     recipe: String,
-    starts_m: Vec<[f64; 3]>,
+    starts_m: Vec<Option<[f64; 3]>>,
     goal_world_m: f64,
     /// The recipe's autonomy plugin the goal is for.
     goal_plugin: String,
@@ -32,7 +32,7 @@ struct Goal {
 
 pub struct Launcher {
     recipe: String,
-    starts_m: Vec<[f64; 3]>,
+    starts_m: Vec<Option<[f64; 3]>>,
     goal_world_m: f64,
     goal_plugin: String,
 }
@@ -52,14 +52,16 @@ impl Autonomy for Launcher {
 
     fn initialize(&mut self, context: &mut AgentContext) -> Result<()> {
         for start_m in &self.starts_m {
-            let request = SpawnRequest::recipe(&self.recipe)
-                .at(Vec3::new(start_m[0], start_m[1], start_m[2]))
-                .autonomy(
-                    &self.goal_plugin,
-                    Goal {
-                        goal_world_m: self.goal_world_m,
-                    },
-                )?;
+            let mut request = SpawnRequest::recipe(&self.recipe);
+            if let Some([east_m, north_m, up_m]) = *start_m {
+                request = request.at(Vec3::new(east_m, north_m, up_m));
+            }
+            let request = request.autonomy(
+                &self.goal_plugin,
+                Goal {
+                    goal_world_m: self.goal_world_m,
+                },
+            )?;
             context
                 .messages
                 .publish("GlobalNetwork", SpawnRequest::TOPIC, request)?;
